@@ -1,0 +1,21 @@
+# =============================================================================
+# SYNWAVE - systemd/synwave-server.service
+# Copyright (C) 2026 JuanenRac (Electro Hobby 3D)
+# GPL-3.0-or-later - see LICENSE
+# =============================================================================
+[Unit]
+Description=SYNWAVE server
+After=network.target
+
+[Service]
+DynamicUser=yes
+EnvironmentFile=/etc/synwave/synwave.env
+ExecStart=/usr/bin/node /opt/synwave/server/dist/server.mjs
+Restart=on-failure
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
