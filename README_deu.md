@@ -58,18 +58,39 @@ SYNWAVE ist ein Projekt für einen digitalen FM- (87-108 MHz) und DAB-Sender und
   <img src="images/architecture.svg" alt="Architektur" width="100%">
 </p>
 
-Es installiert die Dienste der anderen Repositorys. Die Basisdistribution ist noch nicht gewählt.
+Es installiert die Dienste der anderen Repositorys. Die Basisdistribution ist Debian.
+
+### Update-Agent
+
+Die Units und Einstellungen des Update-Agenten von SYNWAVE-SERVER (`systemd/synwave-update.service` und `.path`, `config/update-agent.env`) und was der Server dafür braucht (`systemd/synwave-server.service.d/update.conf`, `config/update.env`), standardmäßig aus. Verwendung: `dist/update-agent.mjs` aus dem Serverpaket nach `/opt/synwave/update-agent/` kopieren, die beiden Update-Einstellungsdateien nach `/etc/synwave/`, die Units und den Drop-in-Ordner nach `/etc/systemd/system/`, Dienst und Path des Agenten aktivieren, dann den öffentlichen Schlüssel in beiden Dateien und die Schalter setzen. Nicht auf einer echten Maschine erprobt.
+
+### Installation auf einem Rechenmodul
+
+`tools/install_cm5.py` installiert signierte Pakete von SYNWAVE-SERVER und SYNWAVE-STUDIO auf einem Linux-arm64-Rechner, auf dem auch andere Software laufen kann. Benötigt werden Node.js 22 oder neuer unter `/usr/bin/node`, npm, openssl, Python 3 und systemd.
+
+```bash
+python3 tools/install_cm5.py --packages <folder> --public-host <name> --public-key <64 hex digits>          # plan only
+sudo python3 tools/install_cm5.py --packages <folder> --public-host <name> --public-key <64 hex digits> --apply
+```
+
+- Geschrieben wird nur nach `/opt/synwave`, `/etc/synwave`, `/var/lib/synwave-update` und in die Units `synwave-*`. Es wird kein Benutzer angelegt (jeder Dienst nutzt `DynamicUser`) und die Firewall bleibt unangetastet.
+- Ports: der Server auf `127.0.0.1:8470`, Studio über HTTPS auf `8471` (`--https-port`). Ports, die bekanntermaßen anderer Software derselben Maschine gehören, werden abgelehnt.
+- Ohne `--start` (Server) oder `--https` (Server und HTTPS) wird nichts gestartet. HTTPS lauscht nur auf dem eigenen Rechner, bis `--https-bind` die Adresse der Maschine nennt.
+- Bei einem Upgrade bleiben Einstellungen und Zertifikat erhalten. Ohne `--tls-cert` und `--tls-key` wird ein selbstsigniertes Zertifikat erzeugt, vor dem der Browser warnt.
+- Updates bleiben abgeschaltet, und niemand kann sich anmelden, bis `SYNWAVE_SECURITY_FILE` in `/etc/synwave/synwave.env` eine Benutzerdatei nennt, die der Dienst lesen kann.
+
+`tools/synwave_web.mjs` (Unit `synwave-web.service`, Einstellungen `config/web.env`) liefert das gebaute Studio über HTTPS aus und reicht `/api` und `/ws` an den Server weiter. Für den Server kommt jede Anfrage vom eigenen Rechner, sein Limit für fehlgeschlagene Anmeldungen teilen sich also alle Clients des Proxys. Der Installer wurde nicht auf einer echten Maschine ausgeführt.
 
 ## 🔧 Was heute vorhanden ist
 
-Eine Service-Unit für den Server, eine Konfigurationsdatei mit sicheren Standardwerten und ein Test für beide.
+Eine Service-Unit für den Server samt Konfiguration, die Units des Update-Agenten (standardmäßig aus), ein Installer für ein Rechenmodul und ein kleiner HTTPS-Server für Studio, mit Tests. Nichts davon wurde auf einer echten Maschine erprobt.
 
 ## 📊 Projektstatus
 
 | Punkt | Stand |
 |---|---|
 | Grundgerüst, Tests und CI | 🟡 |
-| Funktionen | 💡 |
+| Funktionen | 🟡 |
 | Prüfung auf echter Hardware | 🔴 |
 
 🟡 begonnen, 💡 geplant, 🔴 nicht erfolgt.

@@ -12,6 +12,7 @@ All notable changes to this project are documented here.
 
 ### Changed
 
+- README (eight languages) and architecture page brought up to date from the shared sources: the update agent, the compute module installer and Studio over HTTPS, not tried on a real machine.
 - The name and e-mail of the author are now in the file headers and in an author section of the README in the eight languages.
 - README (eight languages): SYNWAVE-UPDATER added to the related repositories.
 - The workflows use the newer pinned versions of the actions they call.
