@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- Units and settings of the update agent of SYNWAVE-SERVER (`synwave-update.service`, `synwave-update.path`, `update-agent.env`), and a drop-in with its settings (`update.env`) and state folder for the server; every way of updating is off and no key is shipped. Not tried on a real machine.
+
 ### Changed
 
 - The name and e-mail of the author are now in the file headers and in an author section of the README in the eight languages.

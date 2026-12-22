@@ -16,6 +16,14 @@ class DefaultsTest(unittest.TestCase):
         self.assertEqual(values["SYNWAVE_HOST"], "127.0.0.1")
         self.assertEqual(values["SYNWAVE_MQTT_URL"], "")
 
+    def test_updates_are_off_and_no_key_is_shipped(self):
+        for name in ("update.env", "update-agent.env"):
+            text = (ROOT / "config" / name).read_text(encoding="utf-8")
+            values = dict(line.split("=", 1) for line in text.splitlines() if line and not line.startswith("#"))
+            self.assertEqual(values["SYNWAVE_UPDATE_PUBLIC_KEY"], "")
+            for switch in ("SYNWAVE_UPDATE_UPLOAD", "SYNWAVE_UPDATE_GITHUB", "SYNWAVE_AGENT_ENABLED"):
+                self.assertEqual(values.get(switch, "0"), "0")
+
     def test_the_service_is_hardened(self):
         unit = (ROOT / "systemd" / "synwave-server.service").read_text(encoding="utf-8")
         for setting in ("DynamicUser=yes", "NoNewPrivileges=yes", "ProtectSystem=strict"):
