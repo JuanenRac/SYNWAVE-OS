@@ -10,6 +10,7 @@ All notable changes to this project are documented here.
 - README (eight languages): SYNWAVE-UPDATER added to the related repositories.
 - The workflows use the newer pinned versions of the actions they call.
 - New tests that check the shipped configuration against the service unit: prefixed and unique keys, a valid unprivileged port, no secret in the shipped file, the unit reads that file and stops without it, absolute start command, no root and the isolation settings.
+- New tests of exact limits and strict parsing: port edges 1023, 1024, 65535 and 65536 and text forms that are not a plain port (sign, padding, hex, exponent, NaN, inf, non-ASCII digits), loose or repeated configuration lines, one final newline, LF only, no byte order mark, tab or trailing space, and clean absolute paths and exact switches in the service unit.
 
 ## [0.0.1]
 
