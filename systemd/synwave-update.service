@@ -1,0 +1,28 @@
+# =============================================================================
+# SYNWAVE - systemd/synwave-update.service
+# Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+# GPL-3.0-or-later - see LICENSE
+# =============================================================================
+# One run of the update agent: started by synwave-update.path when the server
+# leaves a request, and at boot to undo a run that was cut.
+[Unit]
+Description=SYNWAVE update agent
+After=network.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/synwave/update-agent.env
+Environment=HOME=/var/lib/synwave-update
+ExecStart=/usr/bin/node /opt/synwave/update-agent/update-agent.mjs
+StateDirectory=synwave-update
+StateDirectoryMode=0755
+UMask=0022
+TimeoutStartSec=900
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/opt/synwave -/var/lib/private/synwave
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
