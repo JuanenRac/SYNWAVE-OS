@@ -6,6 +6,7 @@ All notable changes to this project are documented here.
 
 ### Added
 
+- `--node` in the installer: the services run with a Node.js of their own when the system's is older, without changing it.
 - The installer gives the server its data folder and users file, makes the token of the first administrator on the machine (root only, never printed) and trusts the web proxy only with `--https`.
 - `synwave-web` sends the address of the client to the server in `X-Forwarded-For`, which the server believes only with `SYNWAVE_TRUST_PROXY=1`.
 - Installer for a compute module (`tools/install_cm5.py`): prints a plan unless `--apply` is given, takes only signed packages, creates no user, leaves the firewall alone, refuses ports of other software and starts nothing unless asked. Not tried on a real machine.

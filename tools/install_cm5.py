@@ -53,6 +53,8 @@ SETTINGS = ("synwave.env", "update.env", "update-agent.env", "web.env")
 UNPACKED_MAX = 200 * 1024 * 1024
 # The server runs as a user that does not exist on disk, so systemd hands it a copy of the file only root can read.
 DATA_DIR = "/var/lib/synwave/data"
+# The path the units of this repository name; --node puts another one in the installed copies.
+NODE = "/usr/bin/node"
 SECURITY_CREDENTIAL = "/run/credentials/synwave-server.service/security.json"
 
 
@@ -143,6 +145,32 @@ class Installer:
     def at(self, relative: str) -> Path:
         return self.root / relative
 
+    def node(self) -> str:
+        """--node, else the one the installed server already uses, else the system's."""
+        if self.options.node:
+            return self.options.node
+        try:
+            unit = self.at("etc/systemd/system/synwave-server.service").read_text(encoding="utf-8")
+        except OSError:
+            return NODE
+        found = re.search(r"^ExecStart=(\S+)", unit, flags=re.MULTILINE)
+        return found.group(1) if found else NODE
+
+    def npm(self) -> str:
+        return str(PurePosixPath(self.node()).parent / "npm")
+
+    def unit_text(self, source: str) -> bytes:
+        data = (SOURCE / source).read_bytes()
+        node = self.node()
+        if node == NODE or not source.endswith(".service"):
+            return data
+        text = data.decode("utf-8")
+        if source == "systemd/synwave-update.service":
+            # The update agent calls npm by name, and npm looks for node the same way.
+            folder = PurePosixPath(node).parent
+            text = text.replace(f"ExecStart={NODE} ", f"Environment=PATH={folder}:/usr/sbin:/usr/bin:/sbin:/bin\nExecStart={NODE} ")
+        return text.replace(f"ExecStart={NODE} ", f"ExecStart={node} ").encode()
+
     def installed(self) -> dict:
         try:
             return json.loads(self.at("var/lib/synwave-update/installed.json").read_text(encoding="utf-8"))
@@ -156,6 +184,11 @@ class Installer:
             raise Refused("--public-host must be a host name or an IPv4 address")
         if not re.fullmatch(r"[0-9a-f]{64}", o.public_key):
             raise Refused("--public-key must be the 64 hexadecimal digits of the public Ed25519 key")
+        node = self.node()
+        parts = PurePosixPath(node).parts
+        if not re.fullmatch(r"/[A-Za-z0-9._/+-]+", node) or ".." in parts or parts[1] in ("home", "root", "tmp", "run"):
+            # The services cannot see the home folders, and a folder anyone may write to is no place for a program.
+            raise Refused("--node must be the absolute path of a node program outside /home, /root, /tmp and /run")
         try:
             ipaddress.IPv4Address(o.https_bind)
         except ValueError as error:
@@ -188,11 +221,12 @@ class Installer:
         return packages
 
     def check_machine(self) -> None:
-        node = run(["/usr/bin/node", "--version"]) if Path("/usr/bin/node").exists() else None
+        program = self.node()
+        node = run([program, "--version"]) if Path(program).is_file() else None
         match = re.match(rb"v(\d+)\.", node.stdout) if node and node.returncode == 0 else None
         if match is None or int(match.group(1)) < 22:
-            raise Refused("Node.js 22 or newer is needed at /usr/bin/node")
-        for tool in ("npm", "openssl", "systemctl"):
+            raise Refused(f"Node.js 22 or newer is needed at {program} (--node names another one)")
+        for tool in (self.npm(), "openssl", "systemctl"):
             if shutil.which(tool) is None:
                 raise Refused(f"{tool} is needed")
         # A port is only looked at before our own unit exists: after that the holder may be our own service.
@@ -245,6 +279,7 @@ class Installer:
         for package in packages:
             state = "already installed, kept" if package["keep"] else "signature and checksum verified"
             lines.append(f"{package['component']} {package['version']} from {package['name']} ({state})")
+        lines.append(f"Node.js: {self.node()} (the system's own is not changed)")
         lines.append("programs under /opt/synwave (releases/, with the links server and studio)")
         lines += [f"write /{place}" for _, place, _ in UNITS]
         for name in SETTINGS:
@@ -266,7 +301,7 @@ class Installer:
         lines.append(f"server: 127.0.0.1:{SERVER_PORT}; Studio: https://{o.public_host}:{o.https_port} (listening on {o.https_bind})")
         lines.append("start synwave-server" if o.start or o.https else "start nothing")
         lines.append("enable synwave-web (HTTPS)" if o.https else "HTTPS stays off")
-        lines.append("updates stay off; firewall untouched")
+        lines.append("signing in is needed to read any data; updates stay off; firewall untouched")
         return lines
 
     # ---------------------------------------------------------------- apply
@@ -283,7 +318,8 @@ class Installer:
         if not self.live:
             print(f"[synwave] staging tree, not run: {' '.join(command)}")
             return
-        done = subprocess.run(command, cwd=cwd, check=False)
+        path = f"{PurePosixPath(self.node()).parent}{os.pathsep}{os.environ.get('PATH', os.defpath)}"
+        done = subprocess.run(command, cwd=cwd, check=False, env={**os.environ, "PATH": path})
         if done.returncode != 0:
             raise Refused(f"{' '.join(command)} failed with code {done.returncode}")
 
@@ -302,7 +338,7 @@ class Installer:
         for name, data in package["files"]:
             self.write(next_target.joinpath(*name.split("/")), data, 0o644)
         if package["component"] == "server":
-            self.command(["npm", "ci", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"], cwd=next_target)
+            self.command([self.npm(), "ci", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"], cwd=next_target)
         shutil.rmtree(target, ignore_errors=True)
         next_target.rename(target)
         return folder
@@ -343,11 +379,13 @@ class Installer:
         os.umask(0o022)
         self.write(self.at("opt/synwave/.synwave-install"), b"SYNWAVE\n", 0o644)
         known = self.installed()
+        # Read before the units are written again.
+        self.options.node = self.node()
         # Everything that can fail (unpacking, dependencies, certificate) happens before a link moves.
         fresh = [(package, self.unpack(package)) for package in packages if not package["keep"]]
         self.certificate()
         for source, place, mode in UNITS:
-            self.write(self.at(place), (SOURCE / source).read_bytes(), mode)
+            self.write(self.at(place), self.unit_text(source), mode)
         for name in SETTINGS:
             path = self.at(f"etc/synwave/{name}")
             if not path.exists():
@@ -417,6 +455,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--https-bind", default="127.0.0.1", help="address HTTPS listens on; the address of the machine to reach it from the network")
     p.add_argument("--tls-cert", help="certificate to use instead of a self-signed one")
     p.add_argument("--tls-key", help="its private key")
+    p.add_argument("--node", help=f"node program (22 or newer) the services use, with npm beside it; default: the installed one, else {NODE}")
     p.add_argument("--downgrade", action="store_true", help="allow an older version than the installed one")
     p.add_argument("--root", default="/", help="write into this folder instead of the system and run no system command")
     return p

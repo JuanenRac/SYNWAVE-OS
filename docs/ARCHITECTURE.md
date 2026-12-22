@@ -14,7 +14,7 @@ The units and the settings of the update agent of SYNWAVE-SERVER (`systemd/synwa
 
 ## Installing on a compute module
 
-`tools/install_cm5.py` installs signed packages of SYNWAVE-SERVER and SYNWAVE-STUDIO on a Linux arm64 machine that may also run other software. It needs Node.js 22 or newer at `/usr/bin/node`, npm, openssl, Python 3 and systemd.
+`tools/install_cm5.py` installs signed packages of SYNWAVE-SERVER and SYNWAVE-STUDIO on a Linux arm64 machine that may also run other software. It needs Node.js 22 or newer with npm beside it, openssl, Python 3 and systemd. The default is `/usr/bin/node`. Where the system's Node.js is older and other software uses it, unpack Node.js 22 for arm64 into a folder of its own (for example `/opt/node22`) and add `--node /opt/node22/bin/node`: the installed units name that program, the system's own is not changed, and an upgrade without the option keeps it.
 
 ```bash
 python3 tools/install_cm5.py --packages <folder> --public-host <name> --public-key <64 hex digits>          # plan only
@@ -27,6 +27,7 @@ sudo python3 tools/install_cm5.py --packages <folder> --public-host <name> --pub
 - Existing settings and certificate are kept on an upgrade. Without `--tls-cert` and `--tls-key` a self-signed certificate is made, which a browser warns about.
 - It sets `SYNWAVE_DATA_DIR=/var/lib/synwave/data` (state, users and their key). On a first install it makes a random administrator token on the machine: `/etc/synwave/security.json` keeps its SHA-256 and `/etc/synwave/first-admin-token` (root only) the token, which is never printed. Sign in with it in Studio, create the users, then delete that file. systemd hands the server a copy of the security file (`systemd/synwave-server.service.d/security.conf`).
 - `SYNWAVE_TRUST_PROXY=1` is set only with `--https`.
+- Signing in is needed to read any data: the server answers only `/api/health` and `/api/info` (name, version, state of the service) without a token.
 - Updates stay switched off.
 
 `tools/synwave_web.mjs` (unit `synwave-web.service`, settings `config/web.env`) serves the built Studio over HTTPS and passes `/api` and `/ws` to the server. The proxy drops what a client sends about its address and sets `X-Forwarded-For` itself. The server believes it only with `SYNWAVE_TRUST_PROXY=1`, so that failed sign-ins are counted for each client. The installer has not been run on a real machine.

@@ -113,6 +113,29 @@ class InstallerTest(unittest.TestCase):
         self.assertEqual(self.settings(), {"SYNWAVE_DATA_DIR": "/var/lib/synwave/mine", "SYNWAVE_TRUST_PROXY": "1",
                                            "SYNWAVE_SECURITY_FILE": "/run/credentials/synwave-server.service/security.json"})
 
+    def unit(self, name: str) -> str:
+        return (self.root / "etc/systemd/system" / name).read_text(encoding="utf-8")
+
+    def test_another_node_goes_into_the_installed_units_and_is_kept_on_an_upgrade(self):
+        code, out = self.run_installer("--apply", "--node", "/opt/node22/bin/node")
+        self.assertEqual(code, 0, out)
+        self.assertIn("/opt/node22/bin/npm ci", out)
+        for name, script in (("synwave-server.service", "server/dist/server.mjs"), ("synwave-web.service", "web/synwave_web.mjs"),
+                             ("synwave-update.service", "update-agent/update-agent.mjs")):
+            self.assertIn(f"ExecStart=/opt/node22/bin/node /opt/synwave/{script}\n", self.unit(name))
+        self.assertIn("Environment=PATH=/opt/node22/bin:/usr/sbin:", self.unit("synwave-update.service"))
+        before = self.unit("synwave-update.service")
+        self.assertEqual(self.run_installer("--apply")[0], 0)
+        self.assertEqual(self.unit("synwave-update.service"), before)
+
+    def test_the_default_node_leaves_the_units_as_shipped_and_unsafe_paths_are_refused(self):
+        self.assertEqual(self.run_installer("--apply")[0], 0)
+        self.assertEqual(self.unit("synwave-update.service"), (ROOT / "systemd/synwave-update.service").read_text(encoding="utf-8"))
+        for node in ("node", "/home/x/node", "/tmp/node", "/opt/../tmp/node", "/opt/node 22/node", "/root/node"):
+            code, out = self.run_installer("--apply", "--node", node)
+            self.assertEqual(code, 1, node)
+            self.assertIn("--node must be", out)
+
     def test_apply_installs_and_leaves_everything_off(self):
         code, out = self.run_installer("--apply")
         self.assertEqual(code, 0, out)
