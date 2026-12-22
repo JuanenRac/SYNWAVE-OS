@@ -6,6 +6,8 @@ All notable changes to this project are documented here.
 
 ### Added
 
+- Installer for a compute module (`tools/install_cm5.py`): prints a plan unless `--apply` is given, takes only signed packages, creates no user, leaves the firewall alone, refuses ports of other software and starts nothing unless asked. Not tried on a real machine.
+- SYNWAVE-STUDIO over HTTPS (`tools/synwave_web.mjs`, `synwave-web.service`, `config/web.env`): serves the built site and passes `/api` and `/ws` to the server; off until enabled, and on this computer only by default.
 - Units and settings of the update agent of SYNWAVE-SERVER (`synwave-update.service`, `synwave-update.path`, `update-agent.env`), and a drop-in with its settings (`update.env`) and state folder for the server; every way of updating is off and no key is shipped. Not tried on a real machine.
 
 ### Changed

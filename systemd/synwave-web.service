@@ -1,0 +1,25 @@
+# =============================================================================
+# SYNWAVE - systemd/synwave-web.service
+# Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+# GPL-3.0-or-later - see LICENSE
+# =============================================================================
+[Unit]
+Description=SYNWAVE Studio over HTTPS
+After=network.target synwave-server.service
+
+[Service]
+DynamicUser=yes
+EnvironmentFile=/etc/synwave/web.env
+# The key stays readable by root only; systemd hands a copy to this service.
+LoadCredential=tls.crt:/etc/synwave/tls/server.crt
+LoadCredential=tls.key:/etc/synwave/tls/server.key
+ExecStart=/usr/bin/node /opt/synwave/web/synwave_web.mjs
+Restart=on-failure
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+
+[Install]
+WantedBy=multi-user.target
