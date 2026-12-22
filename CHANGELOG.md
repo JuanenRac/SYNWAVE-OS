@@ -7,6 +7,7 @@ All notable changes to this project are documented here.
 ### Security
 
 - The test of the HTTPS front asks for TLS 1.2 or newer and its stand-in server drops line breaks from the header it echoes (code scanning alerts). The front itself does not change.
+- The stand-in for other software in the installation rehearsal holds its ports on loopback instead of on every network interface.
 
 ### Fixed
 

@@ -11,7 +11,8 @@ held = []
 for port in PORTS:
     listener = socket.socket()
     listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    listener.bind(("0.0.0.0", port))
+    # Loopback is enough to hold the port: a later bind of the same port on every address fails too.
+    listener.bind(("127.0.0.1", port))
     listener.listen()
     held.append(listener)
 signal.pause()
