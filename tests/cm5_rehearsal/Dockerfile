@@ -17,6 +17,9 @@ RUN set -eu; cd /tmp; base=https://nodejs.org/dist/latest-v22.x; \
     rm "$file" SHASUMS256.txt
 COPY neighbours.py /opt/neighbours.py
 COPY neighbours.service /etc/systemd/system/neighbours.service
-RUN systemctl enable neighbours.service
+# A console and kernel modules are the host's business: without this the container reports them as failed.
+RUN systemctl enable neighbours.service && systemctl mask getty@tty1.service systemd-modules-load.service
 STOPSIGNAL SIGRTMIN+3
-CMD ["/sbin/init"]
+# systemd leaves the mounts of a container private, and then a service never sees its credentials (LoadCredential=).
+# On a real machine it shares them at boot.
+CMD ["/bin/sh", "-c", "mount --make-rshared / && exec /sbin/init"]
