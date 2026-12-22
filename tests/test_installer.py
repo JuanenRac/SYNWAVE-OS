@@ -76,6 +76,43 @@ class InstallerTest(unittest.TestCase):
             self.assertIn("nothing was changed", out)
             self.assertEqual(list(self.root.iterdir()), [])
 
+    def settings(self) -> dict[str, str]:
+        lines = (self.root / "etc/synwave/synwave.env").read_text(encoding="utf-8").splitlines()
+        return dict(line.split("=", 1) for line in lines if "=" in line and not line.startswith("#"))
+
+    def test_the_server_gets_its_data_folder_and_a_first_administrator_that_is_never_printed(self):
+        code, out = self.run_installer("--apply")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.settings()["SYNWAVE_DATA_DIR"], "/var/lib/synwave/data")
+        self.assertEqual(self.settings()["SYNWAVE_SECURITY_FILE"], "/run/credentials/synwave-server.service/security.json")
+        self.assertEqual(self.settings()["SYNWAVE_TRUST_PROXY"], "0")
+        drop_in = (self.root / "etc/systemd/system/synwave-server.service.d/security.conf").read_text(encoding="utf-8")
+        self.assertIn("LoadCredential=security.json:/etc/synwave/security.json", drop_in)
+        token_file = self.root / "etc/synwave/first-admin-token"
+        security_file = self.root / "etc/synwave/security.json"
+        for path in (token_file, security_file):
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600, path.name)
+        token = token_file.read_text(encoding="ascii").strip()
+        self.assertGreaterEqual(len(token), 40)
+        self.assertNotIn(token, out)
+        entry = json.loads(security_file.read_text(encoding="utf-8"))["tokens"]
+        self.assertEqual(entry, [{"actor": "admin", "role": "administrator", "token_sha256": hashlib.sha256(token.encode()).hexdigest()}])
+        before = security_file.read_bytes()
+        token_file.unlink()
+        self.assertEqual(self.run_installer("--apply")[0], 0)
+        self.assertEqual(security_file.read_bytes(), before)
+        self.assertFalse(token_file.exists(), "a token the owner removed is not made again")
+
+    def test_the_proxy_is_trusted_only_with_https_and_own_values_are_kept(self):
+        self.assertEqual(self.run_installer("--apply")[0], 0)
+        path = self.root / "etc/synwave/synwave.env"
+        path.write_text("SYNWAVE_DATA_DIR=/var/lib/synwave/mine\nSYNWAVE_SECURITY_FILE=\nSYNWAVE_TRUST_PROXY=0", encoding="utf-8")
+        self.assertEqual(self.run_installer("--apply")[0], 0)
+        self.assertEqual(self.settings()["SYNWAVE_TRUST_PROXY"], "0")
+        self.assertEqual(self.run_installer("--apply", "--https")[0], 0)
+        self.assertEqual(self.settings(), {"SYNWAVE_DATA_DIR": "/var/lib/synwave/mine", "SYNWAVE_TRUST_PROXY": "1",
+                                           "SYNWAVE_SECURITY_FILE": "/run/credentials/synwave-server.service/security.json"})
+
     def test_apply_installs_and_leaves_everything_off(self):
         code, out = self.run_installer("--apply")
         self.assertEqual(code, 0, out)
