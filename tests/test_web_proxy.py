@@ -120,7 +120,7 @@ class ProxyTest(unittest.TestCase):
     def test_the_api_is_passed_on_without_forged_addresses(self):
         status, _, body = self.ask("/api/v1/me?a=1", "POST", b"data",
                                    {"Authorization": "Bearer t", "X-Forwarded-For": "10.0.0.1"})
-        self.assertEqual((status, body), (200, b"POST /api/v1/me?a=1 Bearer t None data"))
+        self.assertEqual((status, body), (200, b"POST /api/v1/me?a=1 Bearer t 127.0.0.1 data"))
 
     def test_the_live_channel_is_joined_and_keeps_its_origin(self):
         with socket.create_connection(("127.0.0.1", self.port), timeout=10) as raw:
