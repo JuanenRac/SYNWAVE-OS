@@ -58,18 +58,42 @@ SYNWAVE ist ein Projekt für einen digitalen FM- (87-108 MHz) und DAB-Sender und
   <img src="images/architecture.svg" alt="Architektur" width="100%">
 </p>
 
-Es installiert die Dienste der anderen Repositorys. Die Basisdistribution ist noch nicht gewählt.
+Es installiert die Dienste der anderen Repositorys. Die Basisdistribution ist Debian.
+
+### Update-Agent
+
+Die Units und Einstellungen des Update-Agenten von SYNWAVE-SERVER (`systemd/synwave-update.service` und `.path`, `config/update-agent.env`) und was der Server dafür braucht (`systemd/synwave-server.service.d/update.conf`, `config/update.env`), standardmäßig aus. Verwendung: `dist/update-agent.mjs` aus dem Serverpaket nach `/opt/synwave/update-agent/` kopieren, die beiden Update-Einstellungsdateien nach `/etc/synwave/`, die Units und den Drop-in-Ordner nach `/etc/systemd/system/`, Dienst und Path des Agenten aktivieren, dann den öffentlichen Schlüssel in beiden Dateien und die Schalter setzen. Nicht auf einer echten Maschine erprobt.
+
+### Installation auf einem Rechenmodul
+
+`tools/install_cm5.py` installiert signierte Pakete von SYNWAVE-SERVER und SYNWAVE-STUDIO auf einem Linux-arm64-Rechner, auf dem auch andere Software laufen kann. Benötigt werden Node.js 22 oder neuer mit npm daneben, openssl, Python 3 und systemd. Standard ist `/usr/bin/node`. Ist das Node.js des Systems älter und wird von anderer Software genutzt, Node.js 22 für arm64 in einen eigenen Ordner entpacken (zum Beispiel `/opt/node22`) und `--node /opt/node22/bin/node` angeben: die installierten Units nennen dieses Programm, das des Systems bleibt unverändert, und ein Upgrade ohne die Option behält es bei.
+
+```bash
+python3 tools/install_cm5.py --packages <folder> --public-host <name> --public-key <64 hex digits>          # plan only
+sudo python3 tools/install_cm5.py --packages <folder> --public-host <name> --public-key <64 hex digits> --apply
+```
+
+- Geschrieben wird nur nach `/opt/synwave`, `/etc/synwave`, `/var/lib/synwave-update` und in die Units `synwave-*`. Es wird kein Benutzer angelegt (jeder Dienst nutzt `DynamicUser`) und die Firewall bleibt unangetastet.
+- Ports: der Server auf `127.0.0.1:8470`, Studio über HTTPS auf `8471` (`--https-port`). Ports, die bekanntermaßen anderer Software derselben Maschine gehören, werden abgelehnt.
+- Ohne `--start` (Server) oder `--https` (Server und HTTPS) wird nichts gestartet. HTTPS lauscht nur auf dem eigenen Rechner, bis `--https-bind` die Adresse der Maschine nennt.
+- Bei einem Upgrade bleiben Einstellungen und Zertifikat erhalten. Ohne `--tls-cert` und `--tls-key` wird ein selbstsigniertes Zertifikat erzeugt, vor dem der Browser warnt.
+- Er setzt `SYNWAVE_DATA_DIR=/var/lib/synwave/data` (Zustand, Benutzer und ihr Schlüssel). Bei der ersten Installation erzeugt er auf der Maschine ein zufälliges Administrator-Token: `/etc/synwave/security.json` speichert dessen SHA-256 und `/etc/synwave/first-admin-token` (nur root) das Token, das nie ausgegeben wird. Damit im Studio anmelden, die Benutzer anlegen und die Datei dann löschen. systemd übergibt dem Server eine Kopie der Sicherheitsdatei (`systemd/synwave-server.service.d/security.conf`).
+- `SYNWAVE_TRUST_PROXY=1` wird nur mit `--https` gesetzt.
+- Um Daten zu lesen, ist eine Anmeldung nötig: Ohne Token beantwortet der Server nur `/api/health` und `/api/info` (Name, Version, Zustand des Dienstes).
+- Updates bleiben abgeschaltet.
+
+`tools/synwave_web.mjs` (Unit `synwave-web.service`, Einstellungen `config/web.env`) liefert das gebaute Studio über HTTPS aus und reicht `/api` und `/ws` an den Server weiter. Der Proxy verwirft, was ein Client über seine Adresse sendet, und setzt `X-Forwarded-For` selbst. Der Server glaubt ihm nur mit `SYNWAVE_TRUST_PROXY=1`, damit fehlgeschlagene Anmeldungen je Client gezählt werden. Der Installer wurde nicht auf einer echten Maschine ausgeführt.
 
 ## 🔧 Was heute vorhanden ist
 
-Eine Service-Unit für den Server, eine Konfigurationsdatei mit sicheren Standardwerten und ein Test für beide.
+Eine Service-Unit für den Server samt Konfiguration, die Units des Update-Agenten (standardmäßig aus), ein Installer für ein Rechenmodul und ein kleiner HTTPS-Server für Studio, mit Tests. Nichts davon wurde auf einer echten Maschine erprobt.
 
 ## 📊 Projektstatus
 
 | Punkt | Stand |
 |---|---|
 | Grundgerüst, Tests und CI | 🟡 |
-| Funktionen | 💡 |
+| Funktionen | 🟡 |
 | Prüfung auf echter Hardware | 🔴 |
 
 🟡 begonnen, 💡 geplant, 🔴 nicht erfolgt.

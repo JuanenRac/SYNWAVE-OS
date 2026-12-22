@@ -5,7 +5,7 @@
   <text x="500" y="40" font-family="'Segoe UI',Roboto,Arial,sans-serif" font-size="14" font-weight="700" fill="#FF2A3C" text-anchor="middle">ARCHITECTURE</text>
   <rect x="30" y="66" width="270" height="92" rx="10" fill="#16171A" stroke="#5E656E" stroke-width="1"/>
   <text x="165" y="106" font-family="'Segoe UI',Roboto,Arial,sans-serif" font-size="16" font-weight="700" fill="#FFFFFF" text-anchor="middle">Base image</text>
-  <text x="165" y="132" font-family="'Segoe UI',Roboto,Arial,sans-serif" font-size="13" font-weight="400" fill="#9BA1A8" text-anchor="middle">to be chosen</text>
+  <text x="165" y="132" font-family="'Segoe UI',Roboto,Arial,sans-serif" font-size="13" font-weight="400" fill="#9BA1A8" text-anchor="middle">Debian</text>
   <path d="M300 112 H365" stroke="#FF2A3C" stroke-width="2" stroke-dasharray="8 6"><animate attributeName="stroke-dashoffset" values="28;0" dur="1.6s" repeatCount="indefinite"/></path>
   <path d="M355 105 L365 112 L355 119" fill="none" stroke="#FF2A3C" stroke-width="2"/>
   <rect x="365" y="66" width="270" height="92" rx="10" fill="#16171A" stroke="#D90429" stroke-width="2"/>

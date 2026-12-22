@@ -58,18 +58,42 @@ SYNWAVE 是一个数字 FM（87-108 MHz）与 DAB（174-230 MHz）发射机/激�
   <img src="images/architecture.svg" alt="架构" width="100%">
 </p>
 
-它安装其他仓库的服务。基础发行版尚未选定。
+它安装其他仓库的服务。基础发行版为 Debian。
+
+### 更新代理
+
+SYNWAVE-SERVER 更新代理的单元和设置（`systemd/synwave-update.service` 和 `.path`、`config/update-agent.env`），以及服务器为此所需的内容（`systemd/synwave-server.service.d/update.conf`、`config/update.env`），默认关闭。使用方法：将服务器软件包中的 `dist/update-agent.mjs` 复制到 `/opt/synwave/update-agent/`，两个更新设置文件复制到 `/etc/synwave/`，单元和 drop-in 文件夹复制到 `/etc/systemd/system/`，启用代理的服务和 path，然后在两个文件中设置公钥和开关。尚未在真实机器上试过。
+
+### 在计算模块上安装
+
+`tools/install_cm5.py` 在一台可同时运行其他软件的 Linux arm64 机器上安装 SYNWAVE-SERVER 和 SYNWAVE-STUDIO 的签名软件包。需要附带 npm 的 Node.js 22 或更高版本，以及 openssl、Python 3 和 systemd。默认使用 `/usr/bin/node`。如果系统的 Node.js 较旧且被其他软件使用，请将 arm64 版 Node.js 22 解压到单独的文件夹（例如 `/opt/node22`），并加上 `--node /opt/node22/bin/node`：安装的单元指向该程序，系统自带的版本不受改动，不带此选项的升级也会保留它。
+
+```bash
+python3 tools/install_cm5.py --packages <folder> --public-host <name> --public-key <64 hex digits>          # plan only
+sudo python3 tools/install_cm5.py --packages <folder> --public-host <name> --public-key <64 hex digits> --apply
+```
+
+- 它只写入 `/opt/synwave`、`/etc/synwave`、`/var/lib/synwave-update` 和 `synwave-*` 单元。不创建任何用户（每个服务使用 `DynamicUser`），也不改动防火墙。
+- 端口：服务器在 `127.0.0.1:8470`，HTTPS 上的 Studio 在 `8471`（`--https-port`）。已知属于同一机器上其他软件的端口会被拒绝。
+- 不带 `--start`（服务器）或 `--https`（服务器和 HTTPS）就不启动任何内容。在用 `--https-bind` 指定本机地址之前，HTTPS 只在本机监听。
+- 升级时保留现有设置和证书。未提供 `--tls-cert` 和 `--tls-key` 时会生成自签名证书，浏览器会为此发出警告。
+- 设置 `SYNWAVE_DATA_DIR=/var/lib/synwave/data`（状态、用户及其密钥）。首次安装时在机器上生成随机的管理员令牌：`/etc/synwave/security.json` 保存其 SHA-256，`/etc/synwave/first-admin-token`（仅 root）保存令牌本身，且从不打印。用它登录 Studio，创建用户后删除该文件。systemd 将安全文件的副本交给服务器（`systemd/synwave-server.service.d/security.conf`）。
+- 仅在使用 `--https` 时设置 `SYNWAVE_TRUST_PROXY=1`。
+- 读取任何数据都需要登录：没有令牌时，服务器只响应 `/api/health` 和 `/api/info`（名称、版本、服务状态）。
+- 更新功能保持关闭。
+
+`tools/synwave_web.mjs`（单元 `synwave-web.service`，设置 `config/web.env`）通过 HTTPS 提供构建好的 Studio，并将 `/api` 和 `/ws` 转给服务器。代理会丢弃客户端自带的地址信息，并自行设置 `X-Forwarded-For`。服务器仅在 `SYNWAVE_TRUST_PROXY=1` 时才相信它，从而按客户端统计登录失败次数。安装程序尚未在真实机器上运行过。
 
 ## 🔧 当前内容
 
-包含服务器的服务单元、带安全默认值的配置文件以及二者的测试。
+包含服务器的服务单元及其配置、更新代理的单元（默认关闭）、计算模块安装程序以及用于 Studio 的小型 HTTPS 服务器，并附测试。以上均未在真实机器上试过。
 
 ## 📊 项目状态
 
 | 项目 | 状态 |
 |---|---|
 | 框架、测试与 CI | 🟡 |
-| 功能 | 💡 |
+| 功能 | 🟡 |
 | 实体硬件验证 | 🔴 |
 
 🟡 已开始，💡 计划中，🔴 未进行。

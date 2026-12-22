@@ -58,18 +58,42 @@ O SYNWAVE é um projeto de emissor e excitador digital FM (87-108 MHz) e DAB (17
   <img src="images/architecture.svg" alt="Arquitetura" width="100%">
 </p>
 
-Instala os serviços dos outros repositórios. A distribuição de base não está escolhida.
+Instala os serviços dos outros repositórios. A distribuição de base é o Debian.
+
+### Agente de atualização
+
+As unidades e definições do agente de atualização do SYNWAVE-SERVER (`systemd/synwave-update.service` e `.path`, `config/update-agent.env`), e o que o servidor precisa para ele (`systemd/synwave-server.service.d/update.conf`, `config/update.env`), desligados por omissão. Para os usar: copie o `dist/update-agent.mjs` do pacote do servidor para `/opt/synwave/update-agent/`, os dois ficheiros de definições de atualização para `/etc/synwave/`, as unidades e a pasta drop-in para `/etc/systemd/system/`, ative o serviço e o path do agente e depois defina a chave pública nos dois ficheiros e os interruptores. Não experimentado numa máquina real.
+
+### Instalação num módulo de computação
+
+`tools/install_cm5.py` instala pacotes assinados do SYNWAVE-SERVER e do SYNWAVE-STUDIO numa máquina Linux arm64 que pode correr também outro software. Precisa do Node.js 22 ou posterior com o npm ao lado, openssl, Python 3 e systemd. Por omissão usa `/usr/bin/node`. Se o Node.js do sistema for mais antigo e outro software o usar, descompacte o Node.js 22 para arm64 numa pasta própria (por exemplo `/opt/node22`) e acrescente `--node /opt/node22/bin/node`: as unidades instaladas indicam esse programa, o do sistema não é alterado e uma atualização sem a opção mantém-no.
+
+```bash
+python3 tools/install_cm5.py --packages <folder> --public-host <name> --public-key <64 hex digits>          # plan only
+sudo python3 tools/install_cm5.py --packages <folder> --public-host <name> --public-key <64 hex digits> --apply
+```
+
+- Só escreve em `/opt/synwave`, `/etc/synwave`, `/var/lib/synwave-update` e nas unidades `synwave-*`. Não cria utilizadores (cada serviço usa `DynamicUser`) e não toca na firewall.
+- Portas: o servidor em `127.0.0.1:8470`, o Studio por HTTPS em `8471` (`--https-port`). São recusadas as portas que se sabe pertencerem a outro software da mesma máquina.
+- Nada arranca sem `--start` (servidor) ou `--https` (servidor e HTTPS). O HTTPS só escuta no próprio computador até `--https-bind` indicar o endereço da máquina.
+- Numa atualização mantêm-se as definições e o certificado existentes. Sem `--tls-cert` e `--tls-key` é criado um certificado autoassinado, de que o navegador avisa.
+- Define `SYNWAVE_DATA_DIR=/var/lib/synwave/data` (estado, utilizadores e a sua chave). Na primeira instalação cria na máquina um token de administrador aleatório: `/etc/synwave/security.json` guarda o seu SHA-256 e `/etc/synwave/first-admin-token` (só root) o token, que nunca é mostrado. Entre com ele no Studio, crie os utilizadores e apague depois esse ficheiro. O systemd entrega ao servidor uma cópia do ficheiro de segurança (`systemd/synwave-server.service.d/security.conf`).
+- `SYNWAVE_TRUST_PROXY=1` só é definido com `--https`.
+- É preciso iniciar sessão para ler quaisquer dados: sem token, o servidor só responde a `/api/health` e `/api/info` (nome, versão e estado do serviço).
+- As atualizações ficam desligadas.
+
+O `tools/synwave_web.mjs` (unidade `synwave-web.service`, definições `config/web.env`) serve o Studio construído por HTTPS e passa `/api` e `/ws` ao servidor. O proxy descarta o que um cliente envia sobre o seu endereço e define ele próprio `X-Forwarded-For`. O servidor só acredita nele com `SYNWAVE_TRUST_PROXY=1`, para contar os acessos falhados por cliente. O instalador não foi executado numa máquina real.
 
 ## 🔧 O que existe hoje
 
-Uma unidade de serviço para o servidor, um ficheiro de configuração com valores seguros e um teste de ambos.
+Uma unidade de serviço para o servidor com a sua configuração, as unidades do agente de atualização (desligado por omissão), um instalador para um módulo de computação e um pequeno servidor HTTPS para o Studio, com testes. Nada foi experimentado numa máquina real.
 
 ## 📊 Estado do projeto
 
 | Item | Estado |
 |---|---|
 | Esqueleto, testes e CI | 🟡 |
-| Funcionalidades | 💡 |
+| Funcionalidades | 🟡 |
 | Validação em hardware real | 🔴 |
 
 🟡 iniciado, 💡 previsto, 🔴 por fazer.
