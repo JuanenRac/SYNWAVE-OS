@@ -79,7 +79,7 @@ sudo python3 tools/install_cm5.py --packages <folder> --public-host <name> --pub
 - Les réglages et le certificat existants sont conservés lors d'une mise à niveau. Sans `--tls-cert` ni `--tls-key`, un certificat autosigné est créé, dont le navigateur avertit.
 - Les mises à jour restent désactivées, et personne ne peut se connecter tant que `SYNWAVE_SECURITY_FILE` dans `/etc/synwave/synwave.env` ne désigne pas un fichier d'utilisateurs lisible par le service.
 
-`tools/synwave_web.mjs` (unité `synwave-web.service`, réglages `config/web.env`) sert le Studio construit en HTTPS et transmet `/api` et `/ws` au serveur. Le serveur voit toutes les requêtes venir de la machine locale, sa limite d'échecs de connexion est donc partagée par tous les clients du proxy. L'installateur n'a pas été exécuté sur une machine réelle.
+`tools/synwave_web.mjs` (unité `synwave-web.service`, réglages `config/web.env`) sert le Studio construit en HTTPS et transmet `/api` et `/ws` au serveur. Le proxy écarte ce qu'un client envoie au sujet de son adresse et pose lui-même `X-Forwarded-For`. Sans `SYNWAVE_TRUST_PROXY=1` dans `/etc/synwave/synwave.env` (désactivé par défaut), la limite d'échecs de connexion est partagée par tous les clients du proxy. L'installateur n'a pas été exécuté sur une machine réelle.
 
 ## 🔧 Ce qui existe aujourd'hui
 

@@ -79,7 +79,7 @@ sudo python3 tools/install_cm5.py --packages <folder> --public-host <name> --pub
 - アップグレードでは既存の設定と証明書を残します。`--tls-cert` と `--tls-key` がない場合は自己署名証明書を作り、ブラウザーが警告を表示します。
 - 更新機能は無効のままで、`/etc/synwave/synwave.env` の `SYNWAVE_SECURITY_FILE` にサービスが読めるユーザーファイルを指定するまで誰もサインインできません。
 
-`tools/synwave_web.mjs`（ユニット `synwave-web.service`、設定 `config/web.env`）は、ビルドした Studio を HTTPS で配信し、`/api` と `/ws` をサーバーに中継します。サーバーからはすべての要求が自機から来たように見えるため、サインイン失敗の上限はプロキシの全クライアントで共有されます。このインストーラーは実機で実行していません。
+`tools/synwave_web.mjs`（ユニット `synwave-web.service`、設定 `config/web.env`）は、ビルドした Studio を HTTPS で配信し、`/api` と `/ws` をサーバーに中継します。プロキシはクライアントが送るアドレス情報を捨て、`X-Forwarded-For` を自分で設定します。`/etc/synwave/synwave.env` に `SYNWAVE_TRUST_PROXY=1` を指定しない限り（既定では無効）、サインイン失敗の上限はプロキシの全クライアントで共有されます。このインストーラーは実機で実行していません。
 
 ## 🔧 現時点の内容
 

@@ -79,7 +79,7 @@ sudo python3 tools/install_cm5.py --packages <folder> --public-host <name> --pub
 - 升级时保留现有设置和证书。未提供 `--tls-cert` 和 `--tls-key` 时会生成自签名证书，浏览器会为此发出警告。
 - 更新功能保持关闭；在 `/etc/synwave/synwave.env` 中的 `SYNWAVE_SECURITY_FILE` 指向服务可读取的用户文件之前，任何人都无法登录。
 
-`tools/synwave_web.mjs`（单元 `synwave-web.service`，设置 `config/web.env`）通过 HTTPS 提供构建好的 Studio，并将 `/api` 和 `/ws` 转给服务器。在服务器看来所有请求都来自本机，因此登录失败次数上限由代理的所有客户端共享。安装程序尚未在真实机器上运行过。
+`tools/synwave_web.mjs`（单元 `synwave-web.service`，设置 `config/web.env`）通过 HTTPS 提供构建好的 Studio，并将 `/api` 和 `/ws` 转给服务器。代理会丢弃客户端自带的地址信息，并自行设置 `X-Forwarded-For`。若未在 `/etc/synwave/synwave.env` 中设置 `SYNWAVE_TRUST_PROXY=1`（默认关闭），登录失败次数上限由代理的所有客户端共享。安装程序尚未在真实机器上运行过。
 
 ## 🔧 当前内容
 
