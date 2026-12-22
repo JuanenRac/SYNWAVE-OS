@@ -58,18 +58,42 @@ SYNWAVE est un projet d'émetteur-excitateur numérique FM (87-108 MHz) et DAB (
   <img src="images/architecture.svg" alt="Architecture" width="100%">
 </p>
 
-Elle installe les services des autres dépôts. La distribution de base n'est pas choisie.
+Elle installe les services des autres dépôts. La distribution de base est Debian.
+
+### Agent de mise à jour
+
+Les unités et les réglages de l'agent de mise à jour de SYNWAVE-SERVER (`systemd/synwave-update.service` et `.path`, `config/update-agent.env`), et ce dont le serveur a besoin pour lui (`systemd/synwave-server.service.d/update.conf`, `config/update.env`), désactivés par défaut. Pour les utiliser : copiez `dist/update-agent.mjs` du paquet serveur dans `/opt/synwave/update-agent/`, les deux fichiers de réglages de mise à jour dans `/etc/synwave/`, les unités et le dossier drop-in dans `/etc/systemd/system/`, activez le service et le path de l'agent, puis renseignez la clé publique dans les deux fichiers et les interrupteurs. Pas essayé sur une machine réelle.
+
+### Installation sur un module de calcul
+
+`tools/install_cm5.py` installe des paquets signés de SYNWAVE-SERVER et de SYNWAVE-STUDIO sur une machine Linux arm64 qui peut aussi faire tourner d'autres logiciels. Il lui faut Node.js 22 ou plus récent avec npm à côté, openssl, Python 3 et systemd. Par défaut, `/usr/bin/node`. Si le Node.js du système est plus ancien et sert à d'autres logiciels, décompressez Node.js 22 pour arm64 dans un dossier à part (par exemple `/opt/node22`) et ajoutez `--node /opt/node22/bin/node` : les unités installées désignent ce programme, celui du système n'est pas modifié et une mise à niveau sans l'option le conserve.
+
+```bash
+python3 tools/install_cm5.py --packages <folder> --public-host <name> --public-key <64 hex digits>          # plan only
+sudo python3 tools/install_cm5.py --packages <folder> --public-host <name> --public-key <64 hex digits> --apply
+```
+
+- Il n'écrit que dans `/opt/synwave`, `/etc/synwave`, `/var/lib/synwave-update` et les unités `synwave-*`. Il ne crée aucun utilisateur (chaque service utilise `DynamicUser`) et ne touche pas au pare-feu.
+- Ports : le serveur sur `127.0.0.1:8470`, Studio en HTTPS sur `8471` (`--https-port`). Les ports connus pour appartenir à un autre logiciel de la même machine sont refusés.
+- Rien n'est démarré sans `--start` (serveur) ou `--https` (serveur et HTTPS). HTTPS n'écoute que sur la machine locale tant que `--https-bind` ne donne pas l'adresse de la machine.
+- Les réglages et le certificat existants sont conservés lors d'une mise à niveau. Sans `--tls-cert` ni `--tls-key`, un certificat autosigné est créé, dont le navigateur avertit.
+- Il définit `SYNWAVE_DATA_DIR=/var/lib/synwave/data` (état, utilisateurs et leur clé). À la première installation, il crée sur la machine un jeton d'administrateur aléatoire : `/etc/synwave/security.json` garde son SHA-256 et `/etc/synwave/first-admin-token` (root seulement) le jeton, qui n'est jamais affiché. Connectez-vous avec lui dans Studio, créez les utilisateurs, puis supprimez ce fichier. systemd remet au serveur une copie du fichier de sécurité (`systemd/synwave-server.service.d/security.conf`).
+- `SYNWAVE_TRUST_PROXY=1` n'est posé qu'avec `--https`.
+- Il faut se connecter pour lire la moindre donnée : sans jeton, le serveur ne répond qu'à `/api/health` et `/api/info` (nom, version, état du service).
+- Les mises à jour restent désactivées.
+
+`tools/synwave_web.mjs` (unité `synwave-web.service`, réglages `config/web.env`) sert le Studio construit en HTTPS et transmet `/api` et `/ws` au serveur. Le proxy écarte ce qu'un client envoie au sujet de son adresse et pose lui-même `X-Forwarded-For`. Le serveur ne le croit qu'avec `SYNWAVE_TRUST_PROXY=1`, pour compter les échecs de connexion par client. L'installateur n'a pas été exécuté sur une machine réelle.
 
 ## 🔧 Ce qui existe aujourd'hui
 
-Une unité de service pour le serveur, un fichier de configuration aux valeurs sûres et un test des deux.
+Une unité de service pour le serveur avec sa configuration, les unités de l'agent de mise à jour (désactivé par défaut), un installateur pour un module de calcul et un petit serveur HTTPS pour Studio, avec des tests. Rien n'a été essayé sur une machine réelle.
 
 ## 📊 État du projet
 
 | Élément | État |
 |---|---|
 | Ossature, tests et CI | 🟡 |
-| Fonctions | 💡 |
+| Fonctions | 🟡 |
 | Validation sur matériel réel | 🔴 |
 
 🟡 commencé, 💡 prévu, 🔴 non fait.

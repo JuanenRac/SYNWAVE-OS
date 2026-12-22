@@ -58,18 +58,42 @@ SYNWAVE is a digital FM (87-108 MHz) and DAB (174-230 MHz) transmitter and excit
   <img src="images/architecture.svg" alt="Architecture" width="100%">
 </p>
 
-It installs the services of the other repositories. The base distribution has not been chosen.
+It installs the services of the other repositories. The base distribution is Debian.
+
+### Update agent
+
+The units and the settings of the update agent of SYNWAVE-SERVER (`systemd/synwave-update.service` and `.path`, `config/update-agent.env`), and what the server needs for it (`systemd/synwave-server.service.d/update.conf`, `config/update.env`), off by default. To use them: copy `dist/update-agent.mjs` of the server package to `/opt/synwave/update-agent/`, the two update settings files to `/etc/synwave/`, the units and the drop-in folder to `/etc/systemd/system/`, enable the agent service and path, then set the public key in both files and the switches. Not tried on a real machine.
+
+### Installing on a compute module
+
+`tools/install_cm5.py` installs signed packages of SYNWAVE-SERVER and SYNWAVE-STUDIO on a Linux arm64 machine that may also run other software. It needs Node.js 22 or newer with npm beside it, openssl, Python 3 and systemd. The default is `/usr/bin/node`. Where the system's Node.js is older and other software uses it, unpack Node.js 22 for arm64 into a folder of its own (for example `/opt/node22`) and add `--node /opt/node22/bin/node`: the installed units name that program, the system's own is not changed, and an upgrade without the option keeps it.
+
+```bash
+python3 tools/install_cm5.py --packages <folder> --public-host <name> --public-key <64 hex digits>          # plan only
+sudo python3 tools/install_cm5.py --packages <folder> --public-host <name> --public-key <64 hex digits> --apply
+```
+
+- It writes only `/opt/synwave`, `/etc/synwave`, `/var/lib/synwave-update` and the `synwave-*` units. It creates no user (every service uses `DynamicUser`) and does not touch the firewall.
+- Ports: the server on `127.0.0.1:8470`, Studio over HTTPS on `8471` (`--https-port`). Ports known to belong to other software of the same machine are refused.
+- Nothing is started without `--start` (server) or `--https` (server and HTTPS). HTTPS listens on this computer only until `--https-bind` names the address of the machine.
+- Existing settings and certificate are kept on an upgrade. Without `--tls-cert` and `--tls-key` a self-signed certificate is made, which a browser warns about.
+- It sets `SYNWAVE_DATA_DIR=/var/lib/synwave/data` (state, users and their key). On a first install it makes a random administrator token on the machine: `/etc/synwave/security.json` keeps its SHA-256 and `/etc/synwave/first-admin-token` (root only) the token, which is never printed. Sign in with it in Studio, create the users, then delete that file. systemd hands the server a copy of the security file (`systemd/synwave-server.service.d/security.conf`).
+- `SYNWAVE_TRUST_PROXY=1` is set only with `--https`.
+- Signing in is needed to read any data: the server answers only `/api/health` and `/api/info` (name, version, state of the service) without a token.
+- Updates stay switched off.
+
+`tools/synwave_web.mjs` (unit `synwave-web.service`, settings `config/web.env`) serves the built Studio over HTTPS and passes `/api` and `/ws` to the server. The proxy drops what a client sends about its address and sets `X-Forwarded-For` itself. The server believes it only with `SYNWAVE_TRUST_PROXY=1`, so that failed sign-ins are counted for each client. The installer has not been run on a real machine.
 
 ## 🔧 What is here today
 
-A service unit for the server, a configuration file with safe defaults and a test of both.
+A service unit for the server with its configuration, the units of the update agent (off by default), an installer for a compute module and a small HTTPS server for Studio, with tests. None of it has been tried on a real machine.
 
 ## 📊 Project status
 
 | Item | State |
 |---|---|
 | Skeleton, tests and CI | 🟡 |
-| Features | 💡 |
+| Features | 🟡 |
 | Validation on real hardware | 🔴 |
 
 🟡 started, 💡 planned, 🔴 not done.

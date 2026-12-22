@@ -58,18 +58,42 @@ SYNWAVE è un progetto di trasmettitore ed eccitatore digitale FM (87-108 MHz) e
   <img src="images/architecture.svg" alt="Architettura" width="100%">
 </p>
 
-Installa i servizi degli altri repository. La distribuzione di base non è ancora scelta.
+Installa i servizi degli altri repository. La distribuzione di base è Debian.
+
+### Agente di aggiornamento
+
+Le unità e le impostazioni dell'agente di aggiornamento di SYNWAVE-SERVER (`systemd/synwave-update.service` e `.path`, `config/update-agent.env`), e ciò che serve al server (`systemd/synwave-server.service.d/update.conf`, `config/update.env`), disattivate per impostazione predefinita. Per usarle: copia `dist/update-agent.mjs` del pacchetto del server in `/opt/synwave/update-agent/`, i due file di impostazioni in `/etc/synwave/`, le unità e la cartella drop-in in `/etc/systemd/system/`, abilita il servizio e il path dell'agente, poi imposta la chiave pubblica in entrambi i file e gli interruttori. Non provato su una macchina reale.
+
+### Installazione su un modulo di calcolo
+
+`tools/install_cm5.py` installa i pacchetti firmati di SYNWAVE-SERVER e SYNWAVE-STUDIO su una macchina Linux arm64 che può eseguire anche altro software. Servono Node.js 22 o successivo con npm accanto, openssl, Python 3 e systemd. Il predefinito è `/usr/bin/node`. Se il Node.js di sistema è più vecchio ed è usato da altro software, estrai Node.js 22 per arm64 in una cartella propria (per esempio `/opt/node22`) e aggiungi `--node /opt/node22/bin/node`: le unità installate indicano quel programma, quello di sistema non viene modificato e un aggiornamento senza l'opzione lo mantiene.
+
+```bash
+python3 tools/install_cm5.py --packages <folder> --public-host <name> --public-key <64 hex digits>          # plan only
+sudo python3 tools/install_cm5.py --packages <folder> --public-host <name> --public-key <64 hex digits> --apply
+```
+
+- Scrive solo in `/opt/synwave`, `/etc/synwave`, `/var/lib/synwave-update` e nelle unità `synwave-*`. Non crea utenti (ogni servizio usa `DynamicUser`) e non tocca il firewall.
+- Porte: il server su `127.0.0.1:8470`, Studio in HTTPS su `8471` (`--https-port`). Le porte note per appartenere ad altro software della stessa macchina vengono rifiutate.
+- Nulla viene avviato senza `--start` (server) o `--https` (server e HTTPS). HTTPS ascolta solo sul computer locale finché `--https-bind` non indica l'indirizzo della macchina.
+- In un aggiornamento le impostazioni e il certificato esistenti restano. Senza `--tls-cert` e `--tls-key` viene creato un certificato autofirmato, di cui il browser avvisa.
+- Imposta `SYNWAVE_DATA_DIR=/var/lib/synwave/data` (stato, utenti e la loro chiave). Alla prima installazione crea sulla macchina un token di amministratore casuale: `/etc/synwave/security.json` ne conserva lo SHA-256 e `/etc/synwave/first-admin-token` (solo root) il token, che non viene mai mostrato. Accedi con esso in Studio, crea gli utenti e poi elimina il file. systemd consegna al server una copia del file di sicurezza (`systemd/synwave-server.service.d/security.conf`).
+- `SYNWAVE_TRUST_PROXY=1` è impostato solo con `--https`.
+- Per leggere qualsiasi dato bisogna accedere: senza token il server risponde solo a `/api/health` e `/api/info` (nome, versione, stato del servizio).
+- Gli aggiornamenti restano disattivati.
+
+`tools/synwave_web.mjs` (unità `synwave-web.service`, impostazioni `config/web.env`) serve lo Studio costruito in HTTPS e inoltra `/api` e `/ws` al server. Il proxy scarta ciò che un client invia sul proprio indirizzo e imposta lui `X-Forwarded-For`. Il server gli crede solo con `SYNWAVE_TRUST_PROXY=1`, così gli accessi falliti si contano per ogni client. Il programma di installazione non è stato eseguito su una macchina reale.
 
 ## 🔧 Cosa c'è oggi
 
-Un'unità di servizio per il server, un file di configurazione con valori sicuri e un test di entrambi.
+Un'unità di servizio per il server con la sua configurazione, le unità dell'agente di aggiornamento (disattivato per impostazione predefinita), un programma di installazione per un modulo di calcolo e un piccolo server HTTPS per Studio, con test. Nulla è stato provato su una macchina reale.
 
 ## 📊 Stato del progetto
 
 | Voce | Stato |
 |---|---|
 | Scheletro, test e CI | 🟡 |
-| Funzioni | 💡 |
+| Funzioni | 🟡 |
 | Validazione su hardware reale | 🔴 |
 
 🟡 avviato, 💡 previsto, 🔴 non fatto.

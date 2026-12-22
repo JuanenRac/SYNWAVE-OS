@@ -58,18 +58,42 @@ SYNWAVE は、外部増幅器向けの小信号 RF 出力を持つデジタル F
   <img src="images/architecture.svg" alt="アーキテクチャ" width="100%">
 </p>
 
-他のリポジトリのサービスを組み込みます。ベースとなるディストリビューションは未定です。
+他のリポジトリのサービスを組み込みます。ベースとなるディストリビューションは Debian です。
+
+### 更新エージェント
+
+SYNWAVE-SERVER の更新エージェントのユニットと設定（`systemd/synwave-update.service` と `.path`、`config/update-agent.env`）、およびサーバー側に必要なもの（`systemd/synwave-server.service.d/update.conf`、`config/update.env`）があり、既定では無効です。使い方：サーバーパッケージの `dist/update-agent.mjs` を `/opt/synwave/update-agent/` に、2 つの更新設定ファイルを `/etc/synwave/` に、ユニットと drop-in フォルダーを `/etc/systemd/system/` にコピーし、エージェントのサービスと path を有効にしてから、両方のファイルに公開鍵とスイッチを設定します。実機では試していません。
+
+### 演算モジュールへのインストール
+
+`tools/install_cm5.py` は、SYNWAVE-SERVER と SYNWAVE-STUDIO の署名付きパッケージを、他のソフトウェアも動いていてよい Linux arm64 のマシンにインストールします。同じ場所に npm がある Node.js 22 以降と、openssl、Python 3、systemd が必要です。既定は `/usr/bin/node` です。システムの Node.js が古く、他のソフトウェアが使っている場合は、arm64 用の Node.js 22 を専用のフォルダー（例 `/opt/node22`）に展開し、`--node /opt/node22/bin/node` を指定します。インストールするユニットはそのプログラムを指し、システムの Node.js は変更されず、このオプションを付けないアップグレードでも維持されます。
+
+```bash
+python3 tools/install_cm5.py --packages <folder> --public-host <name> --public-key <64 hex digits>          # plan only
+sudo python3 tools/install_cm5.py --packages <folder> --public-host <name> --public-key <64 hex digits> --apply
+```
+
+- 書き込むのは `/opt/synwave`、`/etc/synwave`、`/var/lib/synwave-update` と `synwave-*` ユニットだけです。ユーザーは作成せず（各サービスは `DynamicUser` を使います）、ファイアウォールにも触れません。
+- ポート：サーバーは `127.0.0.1:8470`、HTTPS の Studio は `8471`（`--https-port`）。同じマシンの他のソフトウェアが使うと分かっているポートは拒否します。
+- `--start`（サーバー）または `--https`（サーバーと HTTPS）を指定しない限り何も起動しません。`--https-bind` でマシンのアドレスを指定するまで、HTTPS は自機でしか待ち受けません。
+- アップグレードでは既存の設定と証明書を残します。`--tls-cert` と `--tls-key` がない場合は自己署名証明書を作り、ブラウザーが警告を表示します。
+- `SYNWAVE_DATA_DIR=/var/lib/synwave/data`（状態、ユーザー、その鍵）を設定します。初回インストールでは、マシン上で管理者トークンをランダムに作ります。`/etc/synwave/security.json` にはその SHA-256 を、`/etc/synwave/first-admin-token`（root のみ）にはトークンを保存し、画面には表示しません。そのトークンで Studio にサインインしてユーザーを作成し、ファイルを削除してください。セキュリティファイルは systemd がコピーをサーバーに渡します（`systemd/synwave-server.service.d/security.conf`）。
+- `SYNWAVE_TRUST_PROXY=1` は `--https` の場合にだけ設定します。
+- データを読むにはサインインが必要です。トークンなしでサーバーが応答するのは `/api/health` と `/api/info`（名前、バージョン、サービスの状態）だけです。
+- 更新機能は無効のままです。
+
+`tools/synwave_web.mjs`（ユニット `synwave-web.service`、設定 `config/web.env`）は、ビルドした Studio を HTTPS で配信し、`/api` と `/ws` をサーバーに中継します。プロキシはクライアントが送るアドレス情報を捨て、`X-Forwarded-For` を自分で設定します。サーバーは `SYNWAVE_TRUST_PROXY=1` の場合にのみこれを信用し、サインインの失敗をクライアントごとに数えます。このインストーラーは実機で実行していません。
 
 ## 🔧 現時点の内容
 
-サーバー用のサービス定義、安全な初期値の設定ファイル、両方のテストがあります。
+サーバーのサービスユニットと設定、更新エージェントのユニット（既定で無効）、演算モジュール用インストーラー、Studio 用の小さな HTTPS サーバーがあり、テスト付きです。いずれも実機では試していません。
 
 ## 📊 プロジェクトの状況
 
 | 項目 | 状態 |
 |---|---|
 | 骨組み、テスト、CI | 🟡 |
-| 機能 | 💡 |
+| 機能 | 🟡 |
 | 実機での検証 | 🔴 |
 
 🟡 着手済み、💡 予定、🔴 未実施。
