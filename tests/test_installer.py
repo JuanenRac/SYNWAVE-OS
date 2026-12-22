@@ -167,6 +167,24 @@ class InstallerTest(unittest.TestCase):
         self.assertEqual(self.installed()["server"]["previous"], {"version": "1.0.0", "folder": "server-1.0.0"})
         self.assertNotIn("previous", self.installed()["studio"])
 
+    def test_an_address_typed_on_a_later_run_reaches_the_installed_settings_and_is_then_kept(self):
+        web = self.root / "etc/synwave/web.env"
+        self.assertEqual(self.run_installer("--apply")[0], 0)
+        code, out = self.run_installer("--https", "--https-bind", "192.0.2.7", "--https-port", "9443")
+        self.assertEqual(code, 0, out)
+        self.assertIn("write the given HTTPS address and port", out)
+        self.assertIn("SYNWAVE_WEB_HOST=127.0.0.1\n", web.read_text(encoding="utf-8"))
+        self.assertEqual(self.run_installer("--apply", "--https", "--https-bind", "192.0.2.7", "--https-port", "9443")[0], 0)
+        self.assertIn("SYNWAVE_WEB_HOST=192.0.2.7\n", web.read_text(encoding="utf-8"))
+        self.assertIn("SYNWAVE_WEB_PORT=9443\n", web.read_text(encoding="utf-8"))
+        self.assertEqual(self.settings()["SYNWAVE_ALLOWED_ORIGINS"],
+                         "https://synwave.local:8471,https://synwave.local:9443")
+        before = web.read_bytes()
+        code, out = self.run_installer("--apply", "--https")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(web.read_bytes(), before)
+        self.assertIn("https://synwave.local:9443 (listening on 192.0.2.7)", out)
+
     def test_an_older_version_is_refused(self):
         self.package("server", "1.0.1")
         self.assertEqual(self.run_installer("--apply")[0], 0)
@@ -196,7 +214,7 @@ class InstallerTest(unittest.TestCase):
         self.assertEqual(list(self.root.iterdir()), [])
 
     def test_ports_of_other_software_are_refused(self):
-        for port in ("80", "443", "3000", "8443", "8470", "18081", "18444"):
+        for port in ("80", "443", "3000", "8443", "8470", "18081", "18090", "18190", "18444", "18543"):
             code, out = self.run_installer("--https-port", port)
             self.assertEqual(code, 1, port)
             self.assertIn("belongs to other software", out)

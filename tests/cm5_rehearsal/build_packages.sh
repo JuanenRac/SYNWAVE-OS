@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# SYNWAVE - tests/cm5_rehearsal/build_packages.sh
+# Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+# GPL-3.0-or-later - see LICENSE
+# Builds the four programs from the checkouts under $1 and packs them into $2, with the content and names of a release.
+set -euo pipefail
+sources="$1"
+out="$(mkdir -p "$2" && cd "$2" && pwd)"
+mkdir -p "$out/synwave" "$out/nexuswave"
+version() { python3 -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["version"])' "$1"; }
+for name in SYNWAVE-SERVER SYNWAVE-STUDIO NEXUSWAVE-SERVER NEXUSWAVE-STUDIO; do
+  (cd "$sources/$name" && npm ci --ignore-scripts --no-audit --no-fund && npm run build)
+done
+cd "$sources/SYNWAVE-SERVER"
+tar -czf "$out/synwave/synwave-server-$(version synwave.project.json).tgz" dist package.json package-lock.json LICENSE
+cd "$sources/SYNWAVE-STUDIO"
+tar -czf "$out/synwave/synwave-studio-$(version synwave.project.json).tgz" dist LICENSE
+cp "$sources/SYNWAVE-SERVER/tools/sign_package.mjs" "$out/synwave/"
+cd "$sources/NEXUSWAVE-SERVER"
+tar -czf "$out/nexuswave/nexuswave-server-$(version nexuswave.project.json).tgz" dist package.json package-lock.json LICENSE
+cp -r deploy "$out/nexuswave/deploy"
+cd "$sources/NEXUSWAVE-STUDIO"
+tar -czf "$out/nexuswave/nexuswave-studio-$(version nexuswave.project.json).tgz" dist LICENSE
+(cd "$out/nexuswave" && sha256sum -- *.tgz > SHA256SUMS)
