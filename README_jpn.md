@@ -66,7 +66,7 @@ SYNWAVE-SERVER の更新エージェントのユニットと設定（`systemd/sy
 
 ### 演算モジュールへのインストール
 
-`tools/install_cm5.py` は、SYNWAVE-SERVER と SYNWAVE-STUDIO の署名付きパッケージを、他のソフトウェアも動いていてよい Linux arm64 のマシンにインストールします。`/usr/bin/node` に Node.js 22 以降、さらに npm、openssl、Python 3、systemd が必要です。
+`tools/install_cm5.py` は、SYNWAVE-SERVER と SYNWAVE-STUDIO の署名付きパッケージを、他のソフトウェアも動いていてよい Linux arm64 のマシンにインストールします。同じ場所に npm がある Node.js 22 以降と、openssl、Python 3、systemd が必要です。既定は `/usr/bin/node` です。システムの Node.js が古く、他のソフトウェアが使っている場合は、arm64 用の Node.js 22 を専用のフォルダー（例 `/opt/node22`）に展開し、`--node /opt/node22/bin/node` を指定します。インストールするユニットはそのプログラムを指し、システムの Node.js は変更されず、このオプションを付けないアップグレードでも維持されます。
 
 ```bash
 python3 tools/install_cm5.py --packages <folder> --public-host <name> --public-key <64 hex digits>          # plan only
@@ -77,9 +77,12 @@ sudo python3 tools/install_cm5.py --packages <folder> --public-host <name> --pub
 - ポート：サーバーは `127.0.0.1:8470`、HTTPS の Studio は `8471`（`--https-port`）。同じマシンの他のソフトウェアが使うと分かっているポートは拒否します。
 - `--start`（サーバー）または `--https`（サーバーと HTTPS）を指定しない限り何も起動しません。`--https-bind` でマシンのアドレスを指定するまで、HTTPS は自機でしか待ち受けません。
 - アップグレードでは既存の設定と証明書を残します。`--tls-cert` と `--tls-key` がない場合は自己署名証明書を作り、ブラウザーが警告を表示します。
-- 更新機能は無効のままで、`/etc/synwave/synwave.env` の `SYNWAVE_SECURITY_FILE` にサービスが読めるユーザーファイルを指定するまで誰もサインインできません。
+- `SYNWAVE_DATA_DIR=/var/lib/synwave/data`（状態、ユーザー、その鍵）を設定します。初回インストールでは、マシン上で管理者トークンをランダムに作ります。`/etc/synwave/security.json` にはその SHA-256 を、`/etc/synwave/first-admin-token`（root のみ）にはトークンを保存し、画面には表示しません。そのトークンで Studio にサインインしてユーザーを作成し、ファイルを削除してください。セキュリティファイルは systemd がコピーをサーバーに渡します（`systemd/synwave-server.service.d/security.conf`）。
+- `SYNWAVE_TRUST_PROXY=1` は `--https` の場合にだけ設定します。
+- データを読むにはサインインが必要です。トークンなしでサーバーが応答するのは `/api/health` と `/api/info`（名前、バージョン、サービスの状態）だけです。
+- 更新機能は無効のままです。
 
-`tools/synwave_web.mjs`（ユニット `synwave-web.service`、設定 `config/web.env`）は、ビルドした Studio を HTTPS で配信し、`/api` と `/ws` をサーバーに中継します。プロキシはクライアントが送るアドレス情報を捨て、`X-Forwarded-For` を自分で設定します。`/etc/synwave/synwave.env` に `SYNWAVE_TRUST_PROXY=1` を指定しない限り（既定では無効）、サインイン失敗の上限はプロキシの全クライアントで共有されます。このインストーラーは実機で実行していません。
+`tools/synwave_web.mjs`（ユニット `synwave-web.service`、設定 `config/web.env`）は、ビルドした Studio を HTTPS で配信し、`/api` と `/ws` をサーバーに中継します。プロキシはクライアントが送るアドレス情報を捨て、`X-Forwarded-For` を自分で設定します。サーバーは `SYNWAVE_TRUST_PROXY=1` の場合にのみこれを信用し、サインインの失敗をクライアントごとに数えます。このインストーラーは実機で実行していません。
 
 ## 🔧 現時点の内容
 

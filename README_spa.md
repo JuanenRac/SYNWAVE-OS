@@ -66,7 +66,7 @@ Las unidades y los ajustes del agente de actualización de SYNWAVE-SERVER (`syst
 
 ### Instalación en un módulo de cómputo
 
-`tools/install_cm5.py` instala paquetes firmados de SYNWAVE-SERVER y SYNWAVE-STUDIO en una máquina Linux arm64 que puede ejecutar además otro software. Necesita Node.js 22 o posterior en `/usr/bin/node`, npm, openssl, Python 3 y systemd.
+`tools/install_cm5.py` instala paquetes firmados de SYNWAVE-SERVER y SYNWAVE-STUDIO en una máquina Linux arm64 que puede ejecutar además otro software. Necesita Node.js 22 o posterior con npm a su lado, openssl, Python 3 y systemd. Por defecto usa `/usr/bin/node`. Si el Node.js del sistema es más antiguo y lo usa otro software, descomprime Node.js 22 para arm64 en una carpeta propia (por ejemplo `/opt/node22`) y añade `--node /opt/node22/bin/node`: las unidades instaladas nombran ese programa, el del sistema no se toca y una actualización sin la opción lo conserva.
 
 ```bash
 python3 tools/install_cm5.py --packages <folder> --public-host <name> --public-key <64 hex digits>          # plan only
@@ -77,9 +77,12 @@ sudo python3 tools/install_cm5.py --packages <folder> --public-host <name> --pub
 - Puertos: el servidor en `127.0.0.1:8470`, Studio por HTTPS en `8471` (`--https-port`). Se rechazan los puertos que se sabe que son de otro software de la misma máquina.
 - No se arranca nada sin `--start` (servidor) o `--https` (servidor y HTTPS). HTTPS solo escucha en el propio equipo hasta que `--https-bind` indique la dirección de la máquina.
 - Al actualizar se conservan los ajustes y el certificado. Sin `--tls-cert` ni `--tls-key` se crea un certificado autofirmado, del que el navegador avisa.
-- Las actualizaciones siguen apagadas, y nadie puede entrar hasta que `SYNWAVE_SECURITY_FILE` en `/etc/synwave/synwave.env` nombre un fichero de usuarios que el servicio pueda leer.
+- Configura `SYNWAVE_DATA_DIR=/var/lib/synwave/data` (estado, usuarios y su clave). En la primera instalación crea en la máquina un token de administrador aleatorio: `/etc/synwave/security.json` guarda su SHA-256 y `/etc/synwave/first-admin-token` (solo root) el token, que nunca se muestra. Entra con él en Studio, crea los usuarios y borra ese fichero. systemd entrega al servidor una copia del fichero de seguridad (`systemd/synwave-server.service.d/security.conf`).
+- `SYNWAVE_TRUST_PROXY=1` solo se pone con `--https`.
+- Hay que identificarse para leer cualquier dato: sin token el servidor solo responde a `/api/health` y `/api/info` (nombre, versión y estado del servicio).
+- Las actualizaciones siguen apagadas.
 
-`tools/synwave_web.mjs` (unidad `synwave-web.service`, ajustes en `config/web.env`) sirve el Studio construido por HTTPS y pasa `/api` y `/ws` al servidor. El proxy descarta lo que el cliente diga sobre su dirección y pone él mismo `X-Forwarded-For`. Sin `SYNWAVE_TRUST_PROXY=1` en `/etc/synwave/synwave.env` (apagado por defecto), el límite de accesos fallidos lo comparten todos los clientes del proxy. El instalador no se ha ejecutado en una máquina real.
+`tools/synwave_web.mjs` (unidad `synwave-web.service`, ajustes en `config/web.env`) sirve el Studio construido por HTTPS y pasa `/api` y `/ws` al servidor. El proxy descarta lo que el cliente diga sobre su dirección y pone él mismo `X-Forwarded-For`. El servidor solo se la cree con `SYNWAVE_TRUST_PROXY=1`, para contar los accesos fallidos por cada cliente. El instalador no se ha ejecutado en una máquina real.
 
 ## 🔧 Qué hay hoy
 

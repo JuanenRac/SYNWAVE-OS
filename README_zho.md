@@ -66,7 +66,7 @@ SYNWAVE-SERVER 更新代理的单元和设置（`systemd/synwave-update.service`
 
 ### 在计算模块上安装
 
-`tools/install_cm5.py` 在一台可同时运行其他软件的 Linux arm64 机器上安装 SYNWAVE-SERVER 和 SYNWAVE-STUDIO 的签名软件包。需要 `/usr/bin/node` 处的 Node.js 22 或更高版本，以及 npm、openssl、Python 3 和 systemd。
+`tools/install_cm5.py` 在一台可同时运行其他软件的 Linux arm64 机器上安装 SYNWAVE-SERVER 和 SYNWAVE-STUDIO 的签名软件包。需要附带 npm 的 Node.js 22 或更高版本，以及 openssl、Python 3 和 systemd。默认使用 `/usr/bin/node`。如果系统的 Node.js 较旧且被其他软件使用，请将 arm64 版 Node.js 22 解压到单独的文件夹（例如 `/opt/node22`），并加上 `--node /opt/node22/bin/node`：安装的单元指向该程序，系统自带的版本不受改动，不带此选项的升级也会保留它。
 
 ```bash
 python3 tools/install_cm5.py --packages <folder> --public-host <name> --public-key <64 hex digits>          # plan only
@@ -77,9 +77,12 @@ sudo python3 tools/install_cm5.py --packages <folder> --public-host <name> --pub
 - 端口：服务器在 `127.0.0.1:8470`，HTTPS 上的 Studio 在 `8471`（`--https-port`）。已知属于同一机器上其他软件的端口会被拒绝。
 - 不带 `--start`（服务器）或 `--https`（服务器和 HTTPS）就不启动任何内容。在用 `--https-bind` 指定本机地址之前，HTTPS 只在本机监听。
 - 升级时保留现有设置和证书。未提供 `--tls-cert` 和 `--tls-key` 时会生成自签名证书，浏览器会为此发出警告。
-- 更新功能保持关闭；在 `/etc/synwave/synwave.env` 中的 `SYNWAVE_SECURITY_FILE` 指向服务可读取的用户文件之前，任何人都无法登录。
+- 设置 `SYNWAVE_DATA_DIR=/var/lib/synwave/data`（状态、用户及其密钥）。首次安装时在机器上生成随机的管理员令牌：`/etc/synwave/security.json` 保存其 SHA-256，`/etc/synwave/first-admin-token`（仅 root）保存令牌本身，且从不打印。用它登录 Studio，创建用户后删除该文件。systemd 将安全文件的副本交给服务器（`systemd/synwave-server.service.d/security.conf`）。
+- 仅在使用 `--https` 时设置 `SYNWAVE_TRUST_PROXY=1`。
+- 读取任何数据都需要登录：没有令牌时，服务器只响应 `/api/health` 和 `/api/info`（名称、版本、服务状态）。
+- 更新功能保持关闭。
 
-`tools/synwave_web.mjs`（单元 `synwave-web.service`，设置 `config/web.env`）通过 HTTPS 提供构建好的 Studio，并将 `/api` 和 `/ws` 转给服务器。代理会丢弃客户端自带的地址信息，并自行设置 `X-Forwarded-For`。若未在 `/etc/synwave/synwave.env` 中设置 `SYNWAVE_TRUST_PROXY=1`（默认关闭），登录失败次数上限由代理的所有客户端共享。安装程序尚未在真实机器上运行过。
+`tools/synwave_web.mjs`（单元 `synwave-web.service`，设置 `config/web.env`）通过 HTTPS 提供构建好的 Studio，并将 `/api` 和 `/ws` 转给服务器。代理会丢弃客户端自带的地址信息，并自行设置 `X-Forwarded-For`。服务器仅在 `SYNWAVE_TRUST_PROXY=1` 时才相信它，从而按客户端统计登录失败次数。安装程序尚未在真实机器上运行过。
 
 ## 🔧 当前内容
 

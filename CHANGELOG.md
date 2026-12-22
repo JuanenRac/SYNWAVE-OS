@@ -6,6 +6,8 @@ All notable changes to this project are documented here.
 
 ### Added
 
+- `--node` in the installer: the services run with a Node.js of their own when the system's is older, without changing it.
+- The installer gives the server its data folder and users file, makes the token of the first administrator on the machine (root only, never printed) and trusts the web proxy only with `--https`.
 - `synwave-web` sends the address of the client to the server in `X-Forwarded-For`, which the server believes only with `SYNWAVE_TRUST_PROXY=1`.
 - Installer for a compute module (`tools/install_cm5.py`): prints a plan unless `--apply` is given, takes only signed packages, creates no user, leaves the firewall alone, refuses ports of other software and starts nothing unless asked. Not tried on a real machine.
 - SYNWAVE-STUDIO over HTTPS (`tools/synwave_web.mjs`, `synwave-web.service`, `config/web.env`): serves the built site and passes `/api` and `/ws` to the server; off until enabled, and on this computer only by default.
@@ -13,7 +15,7 @@ All notable changes to this project are documented here.
 
 ### Changed
 
-- README (eight languages) and architecture page brought up to date from the shared sources: the client address behind the web proxy, the update agent, the compute module installer and Studio over HTTPS, not tried on a real machine.
+- README (eight languages) and architecture page brought up to date from the shared sources: the installer's own Node.js, data folder and first administrator, the client address behind the web proxy, the update agent, the compute module installer and Studio over HTTPS, not tried on a real machine.
 - The name and e-mail of the author are now in the file headers and in an author section of the README in the eight languages.
 - README (eight languages): SYNWAVE-UPDATER added to the related repositories.
 - The workflows use the newer pinned versions of the actions they call.
