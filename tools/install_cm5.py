@@ -6,7 +6,8 @@
 # =============================================================================
 """Installs SYNWAVE-SERVER and SYNWAVE-STUDIO on a Linux arm64 machine that may already run other software.
 
-Without --apply (or with --plan) it only prints what it would do. It writes under /opt/synwave, /etc/synwave,
+Without --apply (or with --plan) it only prints what it would do. On a first install it makes the token of the first
+administrator on the machine, in /etc/synwave/first-admin-token (root only); it is never printed. It writes under /opt/synwave, /etc/synwave,
 /var/lib/synwave-update and its own unit files, creates no user (the services use DynamicUser), never touches the
 firewall and starts nothing unless --start or --https is given. Packages have to be signed (see SYNWAVE-INFRA).
 """
@@ -19,6 +20,7 @@ import ipaddress
 import json
 import os
 import re
+import secrets
 import shutil
 import socket
 import subprocess
@@ -41,6 +43,7 @@ REQUIRED = {"server": "dist/server.mjs", "studio": "dist/index.html"}
 UNITS = (
     ("systemd/synwave-server.service", "etc/systemd/system/synwave-server.service", 0o644),
     ("systemd/synwave-server.service.d/update.conf", "etc/systemd/system/synwave-server.service.d/update.conf", 0o644),
+    ("systemd/synwave-server.service.d/security.conf", "etc/systemd/system/synwave-server.service.d/security.conf", 0o644),
     ("systemd/synwave-update.service", "etc/systemd/system/synwave-update.service", 0o644),
     ("systemd/synwave-update.path", "etc/systemd/system/synwave-update.path", 0o644),
     ("systemd/synwave-web.service", "etc/systemd/system/synwave-web.service", 0o644),
@@ -48,6 +51,11 @@ UNITS = (
 )
 SETTINGS = ("synwave.env", "update.env", "update-agent.env", "web.env")
 UNPACKED_MAX = 200 * 1024 * 1024
+# The server runs as a user that does not exist on disk, so systemd hands it a copy of the file only root can read.
+DATA_DIR = "/var/lib/synwave/data"
+# The path the units of this repository name; --node puts another one in the installed copies.
+NODE = "/usr/bin/node"
+SECURITY_CREDENTIAL = "/run/credentials/synwave-server.service/security.json"
 
 
 class Refused(Exception):
@@ -137,6 +145,32 @@ class Installer:
     def at(self, relative: str) -> Path:
         return self.root / relative
 
+    def node(self) -> str:
+        """--node, else the one the installed server already uses, else the system's."""
+        if self.options.node:
+            return self.options.node
+        try:
+            unit = self.at("etc/systemd/system/synwave-server.service").read_text(encoding="utf-8")
+        except OSError:
+            return NODE
+        found = re.search(r"^ExecStart=(\S+)", unit, flags=re.MULTILINE)
+        return found.group(1) if found else NODE
+
+    def npm(self) -> str:
+        return str(PurePosixPath(self.node()).parent / "npm")
+
+    def unit_text(self, source: str) -> bytes:
+        data = (SOURCE / source).read_bytes()
+        node = self.node()
+        if node == NODE or not source.endswith(".service"):
+            return data
+        text = data.decode("utf-8")
+        if source == "systemd/synwave-update.service":
+            # The update agent calls npm by name, and npm looks for node the same way.
+            folder = PurePosixPath(node).parent
+            text = text.replace(f"ExecStart={NODE} ", f"Environment=PATH={folder}:/usr/sbin:/usr/bin:/sbin:/bin\nExecStart={NODE} ")
+        return text.replace(f"ExecStart={NODE} ", f"ExecStart={node} ").encode()
+
     def installed(self) -> dict:
         try:
             return json.loads(self.at("var/lib/synwave-update/installed.json").read_text(encoding="utf-8"))
@@ -150,6 +184,11 @@ class Installer:
             raise Refused("--public-host must be a host name or an IPv4 address")
         if not re.fullmatch(r"[0-9a-f]{64}", o.public_key):
             raise Refused("--public-key must be the 64 hexadecimal digits of the public Ed25519 key")
+        node = self.node()
+        parts = PurePosixPath(node).parts
+        if not re.fullmatch(r"/[A-Za-z0-9._/+-]+", node) or ".." in parts or parts[1] in ("home", "root", "tmp", "run"):
+            # The services cannot see the home folders, and a folder anyone may write to is no place for a program.
+            raise Refused("--node must be the absolute path of a node program outside /home, /root, /tmp and /run")
         try:
             ipaddress.IPv4Address(o.https_bind)
         except ValueError as error:
@@ -182,11 +221,12 @@ class Installer:
         return packages
 
     def check_machine(self) -> None:
-        node = run(["/usr/bin/node", "--version"]) if Path("/usr/bin/node").exists() else None
+        program = self.node()
+        node = run([program, "--version"]) if Path(program).is_file() else None
         match = re.match(rb"v(\d+)\.", node.stdout) if node and node.returncode == 0 else None
         if match is None or int(match.group(1)) < 22:
-            raise Refused("Node.js 22 or newer is needed at /usr/bin/node")
-        for tool in ("npm", "openssl", "systemctl"):
+            raise Refused(f"Node.js 22 or newer is needed at {program} (--node names another one)")
+        for tool in (self.npm(), "openssl", "systemctl"):
             if shutil.which(tool) is None:
                 raise Refused(f"{tool} is needed")
         # A port is only looked at before our own unit exists: after that the holder may be our own service.
@@ -213,6 +253,7 @@ class Installer:
 
         if name == "synwave.env":
             put("SYNWAVE_ALLOWED_ORIGINS", f"https://{o.public_host}:{o.https_port}")
+            return self.server_keys(text)
         elif name == "web.env":
             put("SYNWAVE_WEB_HOST", o.https_bind)
             put("SYNWAVE_WEB_PORT", str(o.https_port))
@@ -221,17 +262,36 @@ class Installer:
             put("SYNWAVE_UPDATE_PUBLIC_KEY", o.public_key)
         return text
 
+    def server_keys(self, text: str) -> str:
+        """The settings the server needs on this machine; a value already given is kept, except the proxy switch with --https."""
+        for key, value in (("SYNWAVE_DATA_DIR", DATA_DIR), ("SYNWAVE_SECURITY_FILE", SECURITY_CREDENTIAL),
+                           ("SYNWAVE_TRUST_PROXY", "1" if self.options.https else "0")):
+            found = re.search(rf"^{key}=(.*)$", text, flags=re.MULTILINE)
+            if found is None:
+                text = text + ("" if not text or text.endswith("\n") else "\n") + f"{key}={value}\n"
+            elif not found.group(1) or (key == "SYNWAVE_TRUST_PROXY" and self.options.https):
+                text = text[:found.start()] + f"{key}={value}" + text[found.end():]
+        return text
+
     def plan(self, packages: list[dict]) -> list[str]:
         o = self.options
         lines = []
         for package in packages:
             state = "already installed, kept" if package["keep"] else "signature and checksum verified"
             lines.append(f"{package['component']} {package['version']} from {package['name']} ({state})")
+        lines.append(f"Node.js: {self.node()} (the system's own is not changed)")
         lines.append("programs under /opt/synwave (releases/, with the links server and studio)")
         lines += [f"write /{place}" for _, place, _ in UNITS]
         for name in SETTINGS:
             path = self.at(f"etc/synwave/{name}")
             lines.append(f"keep the existing /etc/synwave/{name}" if path.exists() else f"write /etc/synwave/{name}")
+        current = self.at("etc/synwave/synwave.env")
+        if current.is_file() and self.server_keys(current.read_text(encoding="utf-8")) != current.read_text(encoding="utf-8"):
+            lines.append("add the data folder, users file and proxy settings the server needs to /etc/synwave/synwave.env")
+        if self.at("etc/synwave/security.json").exists():
+            lines.append("keep the existing /etc/synwave/security.json")
+        else:
+            lines.append("make the first administrator: /etc/synwave/security.json, its token in /etc/synwave/first-admin-token (root only, never printed)")
         if o.tls_cert:
             lines.append("copy the given certificate and key to /etc/synwave/tls/")
         elif self.at("etc/synwave/tls/server.crt").exists():
@@ -241,7 +301,7 @@ class Installer:
         lines.append(f"server: 127.0.0.1:{SERVER_PORT}; Studio: https://{o.public_host}:{o.https_port} (listening on {o.https_bind})")
         lines.append("start synwave-server" if o.start or o.https else "start nothing")
         lines.append("enable synwave-web (HTTPS)" if o.https else "HTTPS stays off")
-        lines.append("updates stay off; no user can sign in until a security file is set; firewall untouched")
+        lines.append("signing in is needed to read any data; updates stay off; firewall untouched")
         return lines
 
     # ---------------------------------------------------------------- apply
@@ -258,7 +318,8 @@ class Installer:
         if not self.live:
             print(f"[synwave] staging tree, not run: {' '.join(command)}")
             return
-        done = subprocess.run(command, cwd=cwd, check=False)
+        path = f"{PurePosixPath(self.node()).parent}{os.pathsep}{os.environ.get('PATH', os.defpath)}"
+        done = subprocess.run(command, cwd=cwd, check=False, env={**os.environ, "PATH": path})
         if done.returncode != 0:
             raise Refused(f"{' '.join(command)} failed with code {done.returncode}")
 
@@ -277,7 +338,7 @@ class Installer:
         for name, data in package["files"]:
             self.write(next_target.joinpath(*name.split("/")), data, 0o644)
         if package["component"] == "server":
-            self.command(["npm", "ci", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"], cwd=next_target)
+            self.command([self.npm(), "ci", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"], cwd=next_target)
         shutil.rmtree(target, ignore_errors=True)
         next_target.rename(target)
         return folder
@@ -304,19 +365,36 @@ class Installer:
             os.chmod(key, 0o600)
             os.chmod(certificate, 0o644)
 
+    def first_administrator(self) -> None:
+        """A random token made here, only on the first install; the server gets its digest and root keeps the token."""
+        security = self.at("etc/synwave/security.json")
+        if security.exists():
+            return
+        token = secrets.token_urlsafe(32)
+        self.write(self.at("etc/synwave/first-admin-token"), f"{token}\n".encode(), 0o600)
+        entry = {"actor": "admin", "role": "administrator", "token_sha256": hashlib.sha256(token.encode()).hexdigest()}
+        self.write(security, (json.dumps({"tokens": [entry]}) + "\n").encode(), 0o600)
+
     def apply(self, packages: list[dict]) -> None:
         os.umask(0o022)
         self.write(self.at("opt/synwave/.synwave-install"), b"SYNWAVE\n", 0o644)
         known = self.installed()
+        # Read before the units are written again.
+        self.options.node = self.node()
         # Everything that can fail (unpacking, dependencies, certificate) happens before a link moves.
         fresh = [(package, self.unpack(package)) for package in packages if not package["keep"]]
         self.certificate()
         for source, place, mode in UNITS:
-            self.write(self.at(place), (SOURCE / source).read_bytes(), mode)
+            self.write(self.at(place), self.unit_text(source), mode)
         for name in SETTINGS:
             path = self.at(f"etc/synwave/{name}")
             if not path.exists():
                 self.write(path, self.settings_text(name).encode(), 0o644)
+        current = self.at("etc/synwave/synwave.env")
+        text = current.read_text(encoding="utf-8")
+        if self.server_keys(text) != text:
+            self.write(current, self.server_keys(text).encode(), 0o644)
+        self.first_administrator()
         for package, folder in fresh:
             component = package["component"]
             agent = dict(package["files"]).get("dist/update-agent.mjs")
@@ -377,6 +455,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--https-bind", default="127.0.0.1", help="address HTTPS listens on; the address of the machine to reach it from the network")
     p.add_argument("--tls-cert", help="certificate to use instead of a self-signed one")
     p.add_argument("--tls-key", help="its private key")
+    p.add_argument("--node", help=f"node program (22 or newer) the services use, with npm beside it; default: the installed one, else {NODE}")
     p.add_argument("--downgrade", action="store_true", help="allow an older version than the installed one")
     p.add_argument("--root", default="/", help="write into this folder instead of the system and run no system command")
     return p
