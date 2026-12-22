@@ -59,6 +59,8 @@ try {
 }
 
 const forwarded = (headers) => Object.fromEntries(Object.entries(headers).filter(([name]) => !HOP.has(name)));
+/** What the client sent about itself is dropped; the server is told the address this proxy sees. */
+const onwardHeaders = (request) => ({ ...forwarded(request.headers), "x-forwarded-for": request.socket.remoteAddress ?? "" });
 const isServerPath = (path) => path === "/ws" || path === "/api" || path.startsWith("/api/");
 const target = (request, headers) => ({
   host: upstream.hostname.replace(/^\[|\]$/g, ""), port: upstream.port || 80, method: request.method, path: request.url, headers,
@@ -101,7 +103,7 @@ async function site(request, response, path) {
 }
 
 function pass(request, response) {
-  const onward = httpRequest(target(request, forwarded(request.headers)), (answer) => {
+  const onward = httpRequest(target(request, onwardHeaders(request)), (answer) => {
     response.writeHead(answer.statusCode ?? 502, forwarded(answer.headers));
     answer.pipe(response);
   });
@@ -122,7 +124,7 @@ const server = createServer(tls, (request, response) => {
 server.on("upgrade", (request, socket, head) => {
   socket.on("error", () => socket.destroy());
   if ((request.url ?? "").split("?")[0] !== "/ws") return socket.destroy();
-  const onward = httpRequest(target(request, { ...forwarded(request.headers), connection: "Upgrade", upgrade: "websocket" }));
+  const onward = httpRequest(target(request, { ...onwardHeaders(request), connection: "Upgrade", upgrade: "websocket" }));
   onward.on("upgrade", (answer, other, first) => {
     const lines = [];
     for (let i = 0; i < answer.rawHeaders.length; i += 2) lines.push(`${answer.rawHeaders[i]}: ${answer.rawHeaders[i + 1]}`);
