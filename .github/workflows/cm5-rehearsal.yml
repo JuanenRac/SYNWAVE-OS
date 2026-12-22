@@ -1,0 +1,89 @@
+# SYNWAVE - rehearses the installation of SYNWAVE and NEXUSWAVE together on arm64 Debian trixie.
+# Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+# GPL-3.0-or-later - see LICENSE
+#
+# A container with systemd on an arm64 runner stands for the compute module. It is not the board: kernel, firmware,
+# storage and the network are those of the runner. Every key and password is made for the run.
+name: Compute module install rehearsal
+
+on:
+  pull_request:
+    paths:
+      - "tools/**"
+      - "systemd/**"
+      - "config/**"
+      - "tests/cm5_rehearsal/**"
+      - ".github/workflows/cm5-rehearsal.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cm5-rehearsal-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  rehearsal:
+    name: Install both, check, restart
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          package-manager-cache: false
+
+      # A change that spans repositories uses the branch of the same name where there is one, else main.
+      - name: Fetch the programs
+        env:
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/sources"
+          for name in SYNWAVE-SERVER SYNWAVE-STUDIO NEXUSWAVE-SERVER NEXUSWAVE-STUDIO; do
+            url="https://github.com/$GITHUB_REPOSITORY_OWNER/$name"
+            ref=main
+            if git ls-remote --exit-code --heads "$url" "refs/heads/$BRANCH" > /dev/null; then ref="$BRANCH"; fi
+            git clone --quiet --depth 1 --branch "$ref" "$url" "$RUNNER_TEMP/sources/$name"
+            echo "$name $ref $(git -C "$RUNNER_TEMP/sources/$name" rev-parse --short HEAD)"
+          done
+
+      - name: Build the packages
+        run: bash tests/cm5_rehearsal/build_packages.sh "$RUNNER_TEMP/sources" "$RUNNER_TEMP/packages"
+
+      - name: Start the stand-in of the compute module
+        run: |
+          set -euo pipefail
+          docker build --tag cm5-standin tests/cm5_rehearsal
+          docker run --detach --name cm5 --hostname cm5 --privileged --cgroupns=host \
+            --volume /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run --tmpfs /run/lock \
+            --add-host synwave.test:127.0.0.1 --add-host nexuswave.test:127.0.0.1 \
+            --volume "$PWD:/work:ro" --volume "$RUNNER_TEMP/packages:/packages:ro" cm5-standin
+
+      - name: Install both and check them
+        run: docker exec cm5 bash /work/tests/cm5_rehearsal/inside.sh install
+
+      - name: Look from the network
+        run: bash tests/cm5_rehearsal/outside.sh cm5
+
+      - name: Restart the machine and check again
+        run: |
+          set -euo pipefail
+          docker restart cm5
+          sleep 5
+          docker exec cm5 bash /work/tests/cm5_rehearsal/inside.sh rebooted
+          bash tests/cm5_rehearsal/outside.sh cm5
+
+      - name: What the services said
+        if: failure()
+        run: |
+          docker exec cm5 systemctl --no-pager --failed || true
+          docker exec cm5 journalctl --no-pager -n 120 || true
+          docker logs cm5 || true

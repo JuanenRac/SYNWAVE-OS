@@ -1,0 +1,8 @@
+[Unit]
+Description=Other software of the machine (stand-in)
+
+[Service]
+ExecStart=/usr/bin/python3 /opt/neighbours.py
+
+[Install]
+WantedBy=multi-user.target

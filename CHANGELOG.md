@@ -4,8 +4,15 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- `--https-bind` and `--https-port` given on a later run of the installer are now written into the installed `web.env`; before, the old values stayed and the plan showed the new ones. Without the options the installed values are kept, and with `--https` the address of Studio is added to the origins the server accepts.
+- The installer refuses ports 18190 and 18543 (NEXUSWAVE), checks a port again unless our own running service holds it, and with `--https` ends with an error when Studio does not answer over HTTPS.
+- The self-signed certificate is now for this server only and cannot sign other certificates.
+
 ### Added
 
+- A rehearsal in GitHub Actions (`cm5-rehearsal.yml`, `tests/cm5_rehearsal/`): SYNWAVE and NEXUSWAVE installed together on an arm64 runner, in a Debian trixie container with systemd, with Node.js 22 apart, HTTPS, signing in, a restart and a second run. It is not the real board.
 - `--node` in the installer: the services run with a Node.js of their own when the system's is older, without changing it.
 - The installer gives the server its data folder and users file, makes the token of the first administrator on the machine (root only, never printed) and trusts the web proxy only with `--https`.
 - `synwave-web` sends the address of the client to the server in `X-Forwarded-For`, which the server believes only with `SYNWAVE_TRUST_PROXY=1`.

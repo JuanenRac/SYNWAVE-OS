@@ -23,6 +23,7 @@ import re
 import secrets
 import shutil
 import socket
+import ssl
 import subprocess
 import sys
 import tarfile
@@ -36,7 +37,7 @@ SERVER_PORT = 8470
 HTTPS_PORT = 8471
 # Ports other software of the same machine listens on (HYDRA-UMC, A.R.M.O.R., NEXUSWAVE and the usual web and broker ports).
 TAKEN_PORTS = frozenset({80, 443, 1883, 3000, 4840, 5000, 8000, 8081, 8443, 8883, 50090, 50114, SERVER_PORT}
-                        | set(range(8090, 8117)) | set(range(18080, 18091)) | {18443, 18444, 18883})
+                        | set(range(8090, 8117)) | set(range(18080, 18091)) | {18190, 18443, 18444, 18543, 18883})
 NAME = re.compile(r"synwave-(server|studio)-((?:[0-9]{1,6}\.){2,3}[0-9]{1,6})\.tgz")
 REQUIRED = {"server": "dist/server.mjs", "studio": "dist/index.html"}
 # (file in this repository, place on the machine, mode)
@@ -138,12 +139,33 @@ def read_package(folder: Path, component: str, public_key: str) -> dict:
 class Installer:
     def __init__(self, options: argparse.Namespace):
         self.options = options
+        # Which of the two were typed: only those are written over an existing web.env.
+        self.given = {key: value for key, value in (("SYNWAVE_WEB_HOST", options.https_bind), ("SYNWAVE_WEB_PORT", options.https_port))
+                      if value is not None}
         self.root = Path(options.root).resolve()
         # A root other than / is a staging tree: files are written, no command of the system is run.
         self.live = self.root == Path(self.root.anchor) and os.name == "posix"
 
     def at(self, relative: str) -> Path:
         return self.root / relative
+
+    def web_setting(self, key: str) -> str | None:
+        """A value of the web.env already on the machine."""
+        try:
+            text = self.at("etc/synwave/web.env").read_text(encoding="utf-8")
+        except OSError:
+            return None
+        found = re.search(rf"^{key}=(.*)$", text, flags=re.MULTILINE)
+        return found.group(1).strip() if found and found.group(1).strip() else None
+
+    def effective_web(self) -> None:
+        """An address or port that was not typed is the installed one, else the default."""
+        o = self.options
+        if o.https_bind is None:
+            o.https_bind = self.web_setting("SYNWAVE_WEB_HOST") or "127.0.0.1"
+        if o.https_port is None:
+            installed = self.web_setting("SYNWAVE_WEB_PORT")
+            o.https_port = int(installed) if installed and installed.isdecimal() else HTTPS_PORT
 
     def node(self) -> str:
         """--node, else the one the installed server already uses, else the system's."""
@@ -180,6 +202,7 @@ class Installer:
     # ---------------------------------------------------------------- checks
     def check(self) -> list[dict]:
         o = self.options
+        self.effective_web()
         if not re.fullmatch(r"[A-Za-z0-9.-]{1,253}", o.public_host):
             raise Refused("--public-host must be a host name or an IPv4 address")
         if not re.fullmatch(r"[0-9a-f]{64}", o.public_key):
@@ -229,9 +252,12 @@ class Installer:
         for tool in (self.npm(), "openssl", "systemctl"):
             if shutil.which(tool) is None:
                 raise Refused(f"{tool} is needed")
-        # A port is only looked at before our own unit exists: after that the holder may be our own service.
-        for unit, address, port in (("synwave-server", "127.0.0.1", SERVER_PORT), ("synwave-web", self.options.https_bind, self.options.https_port)):
-            if self.at(f"etc/systemd/system/{unit}.service").exists():
+        # A port held by our own running service is not looked at; a changed address or port is, even while it runs.
+        o = self.options
+        web_same = (self.web_setting("SYNWAVE_WEB_HOST"), self.web_setting("SYNWAVE_WEB_PORT")) == (o.https_bind, str(o.https_port))
+        for unit, address, port, ours in (("synwave-server", "127.0.0.1", SERVER_PORT, True),
+                                          ("synwave-web", o.https_bind, o.https_port, web_same)):
+            if ours and run(["systemctl", "is-active", "--quiet", f"{unit}.service"]).returncode == 0:
                 continue
             with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
                 probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -262,6 +288,14 @@ class Installer:
             put("SYNWAVE_UPDATE_PUBLIC_KEY", o.public_key)
         return text
 
+    def web_text(self, text: str) -> str:
+        """The installed web.env with the address and the port typed in this run."""
+        for key, value in self.given.items():
+            text, changed = re.subn(rf"^{key}=.*$", lambda _: f"{key}={value}", text, flags=re.MULTILINE)
+            if not changed:
+                text = text + ("" if not text or text.endswith("\n") else "\n") + f"{key}={value}\n"
+        return text
+
     def server_keys(self, text: str) -> str:
         """The settings the server needs on this machine; a value already given is kept, except the proxy switch with --https."""
         for key, value in (("SYNWAVE_DATA_DIR", DATA_DIR), ("SYNWAVE_SECURITY_FILE", SECURITY_CREDENTIAL),
@@ -271,6 +305,13 @@ class Installer:
                 text = text + ("" if not text or text.endswith("\n") else "\n") + f"{key}={value}\n"
             elif not found.group(1) or (key == "SYNWAVE_TRUST_PROXY" and self.options.https):
                 text = text[:found.start()] + f"{key}={value}" + text[found.end():]
+        # Studio opens its live channel from this origin, so with --https the server has to know it.
+        allowed = re.search(r"^SYNWAVE_ALLOWED_ORIGINS=(.*)$", text, flags=re.MULTILINE)
+        if self.options.https and allowed:
+            origin = f"https://{self.options.public_host}:{self.options.https_port}"
+            origins = [item.strip() for item in allowed.group(1).split(",") if item.strip()]
+            if origin not in origins:
+                text = text[:allowed.start(1)] + ",".join([*origins, origin]) + text[allowed.end(1):]
         return text
 
     def plan(self, packages: list[dict]) -> list[str]:
@@ -284,10 +325,15 @@ class Installer:
         lines += [f"write /{place}" for _, place, _ in UNITS]
         for name in SETTINGS:
             path = self.at(f"etc/synwave/{name}")
-            lines.append(f"keep the existing /etc/synwave/{name}" if path.exists() else f"write /etc/synwave/{name}")
+            if not path.exists():
+                lines.append(f"write /etc/synwave/{name}")
+            elif name == "web.env" and self.web_text(path.read_text(encoding="utf-8")) != path.read_text(encoding="utf-8"):
+                lines.append("write the given HTTPS address and port into /etc/synwave/web.env")
+            else:
+                lines.append(f"keep the existing /etc/synwave/{name}")
         current = self.at("etc/synwave/synwave.env")
         if current.is_file() and self.server_keys(current.read_text(encoding="utf-8")) != current.read_text(encoding="utf-8"):
-            lines.append("add the data folder, users file and proxy settings the server needs to /etc/synwave/synwave.env")
+            lines.append("add the data folder, users file, proxy settings and web origin the server needs to /etc/synwave/synwave.env")
         if self.at("etc/synwave/security.json").exists():
             lines.append("keep the existing /etc/synwave/security.json")
         else:
@@ -359,6 +405,8 @@ class Installer:
                 kind = "DNS"
             done = run(["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-days", "825",
                         "-subj", f"/CN={o.public_host[:64]}", "-addext", f"subjectAltName={kind}:{o.public_host}",
+                        # For this server only: it cannot sign other certificates, even once a browser is told to trust it.
+                        "-addext", "basicConstraints=critical,CA:FALSE", "-addext", "extendedKeyUsage=serverAuth",
                         "-keyout", str(key), "-out", str(certificate)])
             if done.returncode != 0:
                 raise Refused("openssl could not make the certificate: " + done.stderr.decode(errors="replace").strip())
@@ -390,6 +438,10 @@ class Installer:
             path = self.at(f"etc/synwave/{name}")
             if not path.exists():
                 self.write(path, self.settings_text(name).encode(), 0o644)
+        web = self.at("etc/synwave/web.env")
+        text = web.read_text(encoding="utf-8")
+        if self.web_text(text) != text:
+            self.write(web, self.web_text(text).encode(), 0o644)
         current = self.at("etc/synwave/synwave.env")
         text = current.read_text(encoding="utf-8")
         if self.server_keys(text) != text:
@@ -418,6 +470,9 @@ class Installer:
         if self.options.https:
             self.command(["systemctl", "enable", "synwave-web.service"])
             self.command(["systemctl", "restart", "synwave-web.service"])
+            # A started unit may still fail to listen: ask it over HTTPS before saying it is installed.
+            if self.live and not self.web_healthy():
+                raise Refused("installed, but Studio over HTTPS does not answer: see journalctl -u synwave-web")
 
     def healthy(self, version: str) -> bool:
         for _ in range(30):
@@ -426,6 +481,23 @@ class Installer:
                     body = json.load(answer)
                 if body.get("status") == "ok" and body.get("version") == version:
                     return True
+            except (OSError, ValueError):
+                pass
+            time.sleep(1)
+        return False
+
+    def web_healthy(self) -> bool:
+        o = self.options
+        address = "127.0.0.1" if o.https_bind == "0.0.0.0" else o.https_bind
+        # The certificate is not checked here: only that something of this machine answers the health request.
+        context = ssl.create_default_context()
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_NONE
+        for _ in range(30):
+            try:
+                with urllib.request.urlopen(f"https://{address}:{o.https_port}/api/health", timeout=2, context=context) as answer:
+                    if json.load(answer).get("service") == "SYNWAVE-SERVER":
+                        return True
             except (OSError, ValueError):
                 pass
             time.sleep(1)
@@ -451,8 +523,8 @@ def parser() -> argparse.ArgumentParser:
     mode.add_argument("--apply", action="store_true", help="install or upgrade")
     p.add_argument("--start", action="store_true", help="enable and start the server (this computer only)")
     p.add_argument("--https", action="store_true", help="also enable and start Studio over HTTPS (implies --start)")
-    p.add_argument("--https-port", type=int, default=HTTPS_PORT)
-    p.add_argument("--https-bind", default="127.0.0.1", help="address HTTPS listens on; the address of the machine to reach it from the network")
+    p.add_argument("--https-port", type=int, help=f"port of HTTPS; default: the installed one, else {HTTPS_PORT}")
+    p.add_argument("--https-bind", help="address HTTPS listens on, the address of the machine to reach it from the network; default: the installed one, else 127.0.0.1")
     p.add_argument("--tls-cert", help="certificate to use instead of a self-signed one")
     p.add_argument("--tls-key", help="its private key")
     p.add_argument("--node", help=f"node program (22 or newer) the services use, with npm beside it; default: the installed one, else {NODE}")
