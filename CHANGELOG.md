@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- The installation rehearsal signs the NEXUSWAVE packages with the key of the run and passes `--apply` to the NEXUSWAVE installer when it takes it.
+
 ## [0.0.2] - First release
 
 ### Added
