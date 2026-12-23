@@ -2,7 +2,8 @@
 # SYNWAVE - tests/cm5_rehearsal/inside.sh
 # Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
 # GPL-3.0-or-later - see LICENSE
-# Runs as root inside the stand-in of the compute module: "inside.sh install" and, after a restart, "inside.sh rebooted".
+# Runs as root inside the stand-in of the compute module: "inside.sh install", after a restart "inside.sh rebooted" and
+# last "inside.sh lifecycle", which ends with SYNWAVE removed.
 # Every key, password and certificate is made here for this run and thrown away with the container.
 set -euo pipefail
 here=/work/tests
@@ -175,8 +176,13 @@ if [ "${1:-}" = rebooted ]; then
   check_login_is_needed
   check_sessions
   [ "$(kept)" = "$(cat /root/kept)" ] || die "settings or certificates changed"
+  echo "REHEARSAL=PASS (after restart)"
+  exit 0
+fi
+
+if [ "${1:-}" = lifecycle ]; then
   check_lifecycle
-  echo "REHEARSAL=PASS (after restart, upgrade, rollback, backup, uninstall)"
+  echo "REHEARSAL=PASS (upgrade, rollback, backup, uninstall)"
   exit 0
 fi
 

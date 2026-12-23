@@ -81,6 +81,9 @@ jobs:
           docker exec cm5 bash /work/tests/cm5_rehearsal/inside.sh rebooted
           bash tests/cm5_rehearsal/outside.sh cm5
 
+      - name: Upgrade, roll back, back up, restore and uninstall
+        run: docker exec cm5 bash /work/tests/cm5_rehearsal/inside.sh lifecycle
+
       - name: What the services said
         if: failure()
         run: |
