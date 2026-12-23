@@ -15,7 +15,7 @@ cd "$sources/SYNWAVE-SERVER"
 tar -czf "$out/synwave/synwave-server-$(version synwave.project.json).tgz" dist package.json package-lock.json LICENSE
 cd "$sources/SYNWAVE-STUDIO"
 tar -czf "$out/synwave/synwave-studio-$(version synwave.project.json).tgz" dist LICENSE
-cp "$sources/SYNWAVE-SERVER/tools/sign_package.mjs" "$out/synwave/"
+cp "$sources/SYNWAVE-SERVER/tools/sign_package.mjs" "$sources/SYNWAVE-INFRA/scripts/backup_machine.py" "$out/synwave/"
 cd "$sources/NEXUSWAVE-SERVER"
 tar -czf "$out/nexuswave/nexuswave-server-$(version nexuswave.project.json).tgz" dist package.json package-lock.json LICENSE
 cp -r deploy "$out/nexuswave/deploy"

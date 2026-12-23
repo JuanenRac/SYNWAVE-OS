@@ -6,7 +6,8 @@
 # =============================================================================
 """Installs SYNWAVE-SERVER and SYNWAVE-STUDIO on a Linux arm64 machine that may already run other software.
 
-Without --apply (or with --plan) it only prints what it would do. On a first install it makes the token of the first
+Without --apply (or with --plan) it only prints what it would do. An upgrade is one step: the previous programs, unit
+files and Node.js come back when the new ones do not answer, or on the next run when this one was cut. On a first install it makes the token of the first
 administrator on the machine, in /etc/synwave/first-admin-token (root only); it is never printed. It writes under /opt/synwave, /etc/synwave,
 /var/lib/synwave-update and its own unit files, creates no user (the services use DynamicUser), never touches the
 firewall and starts nothing unless --start or --https is given. Packages have to be signed (see SYNWAVE-INFRA).
@@ -14,6 +15,7 @@ firewall and starts nothing unless --start or --https is given. Packages have to
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import io
 import ipaddress
@@ -56,6 +58,13 @@ UNPACKED_MAX = 200 * 1024 * 1024
 DATA_DIR = "/var/lib/synwave/data"
 # The path the units of this repository name; --node puts another one in the installed copies.
 NODE = "/usr/bin/node"
+# The Node.js of SYNWAVE alone, unpacked from an official archive (--node-archive).
+OWN_NODE = "/opt/synwave/node/bin/node"
+NODE_FOLDER = re.compile(r"(node-v([0-9]{1,3})\.[0-9]{1,4}\.[0-9]{1,4})-linux-(?:arm64|x64)")
+NODE_UNPACKED_MAX = 600 * 1024 * 1024
+JOURNAL = "var/lib/synwave-update/install-journal.json"
+INSTALLED = "var/lib/synwave-update/installed.json"
+AGENT = "opt/synwave/update-agent/update-agent.mjs"
 SECURITY_CREDENTIAL = "/run/credentials/synwave-server.service/security.json"
 
 
@@ -136,6 +145,24 @@ def read_package(folder: Path, component: str, public_key: str) -> dict:
     return {"component": component, "version": version, "name": path.name, "files": files}
 
 
+def node_archive(path: Path, digest: str) -> str:
+    """The folder name inside an official Node.js archive for Linux whose SHA-256 is the given one."""
+    if not re.fullmatch(r"[0-9a-f]{64}", digest or ""):
+        raise Refused("--node-sha256 must be the 64 hexadecimal digits of SHASUMS256.txt for that archive")
+    if not path.is_file():
+        raise Refused(f"{path} does not exist")
+    found = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for block in iter(lambda: handle.read(1024 * 1024), b""):
+            found.update(block)
+    if found.hexdigest() != digest:
+        raise Refused(f"{path.name} does not match --node-sha256")
+    match = NODE_FOLDER.fullmatch(re.sub(r"\.tar\.(?:xz|gz)$", "", path.name))
+    if match is None or int(match.group(2)) < 22:
+        raise Refused("--node-archive must be an official node-vX.Y.Z-linux-arm64.tar.xz of Node.js 22 or newer")
+    return match.group(1)
+
+
 class Installer:
     def __init__(self, options: argparse.Namespace):
         self.options = options
@@ -143,6 +170,9 @@ class Installer:
         self.given = {key: value for key, value in (("SYNWAVE_WEB_HOST", options.https_bind), ("SYNWAVE_WEB_PORT", options.https_port))
                       if value is not None}
         self.root = Path(options.root).resolve()
+        # Where npm and node are run from; differs from node() only while a new own Node.js is not switched in yet.
+        self.tool_node: str | None = None
+        self.new_node: str | None = None
         # A root other than / is a staging tree: files are written, no command of the system is run.
         self.live = self.root == Path(self.root.anchor) and os.name == "posix"
 
@@ -168,7 +198,9 @@ class Installer:
             o.https_port = int(installed) if installed and installed.isdecimal() else HTTPS_PORT
 
     def node(self) -> str:
-        """--node, else the one the installed server already uses, else the system's."""
+        """Own one with --node-archive, else --node, else the one the installed server already uses, else the system's."""
+        if self.options.node_archive:
+            return OWN_NODE
         if self.options.node:
             return self.options.node
         try:
@@ -179,7 +211,7 @@ class Installer:
         return found.group(1) if found else NODE
 
     def npm(self) -> str:
-        return str(PurePosixPath(self.node()).parent / "npm")
+        return str(PurePosixPath(self.tool_node or self.node()).parent / "npm")
 
     def unit_text(self, source: str) -> bytes:
         data = (SOURCE / source).read_bytes()
@@ -195,7 +227,7 @@ class Installer:
 
     def installed(self) -> dict:
         try:
-            return json.loads(self.at("var/lib/synwave-update/installed.json").read_text(encoding="utf-8"))
+            return json.loads(self.at(INSTALLED).read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return {}
 
@@ -230,6 +262,10 @@ class Installer:
             path = self.at(place)
             if path.is_file() and "SYNWAVE" not in path.read_text(encoding="utf-8", errors="replace").upper():
                 raise Refused(f"{path} belongs to something else")
+        if o.node_archive:
+            self.new_node = node_archive(Path(o.node_archive), o.node_sha256)
+        elif o.node_sha256:
+            raise Refused("--node-sha256 goes with --node-archive")
         if not Path(o.packages).is_dir():
             raise Refused(f"{o.packages} is not a folder")
         packages = [read_package(Path(o.packages), component, o.public_key) for component in ("server", "studio")]
@@ -243,13 +279,22 @@ class Installer:
             self.check_machine()
         return packages
 
-    def check_machine(self) -> None:
-        program = self.node()
-        node = run([program, "--version"]) if Path(program).is_file() else None
+    def node_runs(self, program: str) -> None:
+        try:
+            node = run([program, "--version"]) if Path(program).is_file() else None
+        except OSError:
+            node = None
         match = re.match(rb"v(\d+)\.", node.stdout) if node and node.returncode == 0 else None
         if match is None or int(match.group(1)) < 22:
-            raise Refused(f"Node.js 22 or newer is needed at {program} (--node names another one)")
-        for tool in (self.npm(), "openssl", "systemctl"):
+            raise Refused(f"Node.js 22 or newer is needed at {program} (--node or --node-archive gives another one)")
+
+    def check_machine(self) -> None:
+        tools = ["openssl", "systemctl"]
+        # An own Node.js of this run is looked at once it is unpacked.
+        if not self.new_node:
+            self.node_runs(self.node())
+            tools.insert(0, self.npm())
+        for tool in tools:
             if shutil.which(tool) is None:
                 raise Refused(f"{tool} is needed")
         # A port held by our own running service is not looked at; a changed address or port is, even while it runs.
@@ -321,6 +366,8 @@ class Installer:
             state = "already installed, kept" if package["keep"] else "signature and checksum verified"
             lines.append(f"{package['component']} {package['version']} from {package['name']} ({state})")
         lines.append(f"Node.js: {self.node()} (the system's own is not changed)")
+        if self.new_node:
+            lines.append(f"unpack {self.new_node} into /opt/synwave/{self.new_node}, for SYNWAVE alone")
         lines.append("programs under /opt/synwave (releases/, with the links server and studio)")
         lines += [f"write /{place}" for _, place, _ in UNITS]
         for name in SETTINGS:
@@ -364,17 +411,99 @@ class Installer:
         if not self.live:
             print(f"[synwave] staging tree, not run: {' '.join(command)}")
             return
-        path = f"{PurePosixPath(self.node()).parent}{os.pathsep}{os.environ.get('PATH', os.defpath)}"
+        path = f"{PurePosixPath(self.tool_node or self.node()).parent}{os.pathsep}{os.environ.get('PATH', os.defpath)}"
         done = subprocess.run(command, cwd=cwd, check=False, env={**os.environ, "PATH": path})
         if done.returncode != 0:
             raise Refused(f"{' '.join(command)} failed with code {done.returncode}")
 
-    def point(self, component: str, folder: str) -> None:
-        link = self.at(f"opt/synwave/{component}")
-        next_link = link.with_name(f"{component}.next")
+    def switch(self, name: str, target: str) -> None:
+        """Points the link /opt/synwave/<name> somewhere else in one step."""
+        link = self.at(f"opt/synwave/{name}")
+        next_link = link.with_name(f"{name}.next")
         next_link.unlink(missing_ok=True)
-        os.symlink(Path("releases") / folder, next_link, target_is_directory=True)
+        os.symlink(Path(target), next_link, target_is_directory=True)
         os.replace(next_link, link)
+
+    def point(self, component: str, folder: str) -> None:
+        self.switch(component, f"releases/{folder}")
+
+    def node_link(self) -> str | None:
+        link = self.at("opt/synwave/node")
+        return os.readlink(link) if link.is_symlink() else None
+
+    def unpack_node(self) -> None:
+        """The archive, already checked, into a folder of its own; nothing of the system is touched."""
+        target = self.at(f"opt/synwave/{self.new_node}")
+        if not (target / "bin/node").is_file():
+            next_target = target.with_name(target.name + ".new")
+            shutil.rmtree(next_target, ignore_errors=True)
+            next_target.mkdir(parents=True)
+            with tarfile.open(self.options.node_archive) as tar:
+                members, total = [], 0
+                for info in tar:
+                    top, _, rest = info.name.partition("/")
+                    total += info.size
+                    if NODE_FOLDER.fullmatch(top) is None or total > NODE_UNPACKED_MAX:
+                        raise Refused(f"unexpected entry in the Node.js archive: {info.name!r}")
+                    if rest:
+                        members.append(info.replace(name=rest, deep=False))
+                try:
+                    # The "data" filter refuses links and names that leave the folder.
+                    tar.extractall(next_target, members=members, filter="data")
+                except tarfile.TarError as error:
+                    raise Refused(f"unsafe entry in the Node.js archive ({error.__class__.__name__})") from error
+            if not (next_target / "bin/node").is_file():
+                raise Refused("the Node.js archive has no bin/node")
+            shutil.rmtree(target, ignore_errors=True)
+            next_target.rename(target)
+        self.tool_node = str(target / "bin/node")
+        if self.live:
+            self.node_runs(self.tool_node)
+
+    def restart(self, unit: str) -> None:
+        # A unit that failed too often is refused a start until this; it fails harmlessly when there is nothing to reset.
+        if self.live:
+            run(["systemctl", "reset-failed", unit])
+        self.command(["systemctl", "restart", unit])
+
+    # ---------------------------------------------------------------- journal
+    def remember_state(self, known: dict) -> None:
+        """What an upgrade is about to change, on disk before the first change."""
+        files = {}
+        for place in [place for _, place, _ in UNITS] + [AGENT]:
+            path = self.at(place)
+            files[place] = base64.b64encode(path.read_bytes()).decode("ascii") if path.is_file() else None
+        running = [unit for unit in ("synwave-server.service", "synwave-web.service")
+                   if self.live and run(["systemctl", "is-active", "--quiet", unit]).returncode == 0]
+        state = {"installed": known, "files": files, "node": self.node_link(), "running": running}
+        self.write(self.at(JOURNAL), json.dumps(state).encode(), 0o600)
+
+    def restore_state(self) -> bool:
+        """Puts back what the journal remembers; False when there is no journal."""
+        try:
+            state = json.loads(self.at(JOURNAL).read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return False
+        except (OSError, ValueError) as error:
+            raise Refused(f"/{JOURNAL} cannot be read: check /opt/synwave by hand, then remove it") from error
+        for component, entry in state["installed"].items():
+            self.point(component, entry["folder"])
+        if state["node"]:
+            self.switch("node", state["node"])
+        for place, data in state["files"].items():
+            if data is None:
+                self.at(place).unlink(missing_ok=True)
+            else:
+                self.write(self.at(place), base64.b64decode(data), 0o644)
+        self.write(self.at(INSTALLED), json.dumps(state["installed"]).encode(), 0o644)
+        self.command(["systemctl", "daemon-reload"])
+        for unit in ("synwave-server.service", "synwave-web.service"):
+            if unit in state["running"]:
+                self.restart(unit)
+            else:
+                self.command(["systemctl", "stop", unit])
+        self.at(JOURNAL).unlink()
+        return True
 
     def unpack(self, package: dict) -> str:
         folder = f"{package['component']}-{package['version']}"
@@ -428,10 +557,36 @@ class Installer:
         self.write(self.at("opt/synwave/.synwave-install"), b"SYNWAVE\n", 0o644)
         known = self.installed()
         # Read before the units are written again.
-        self.options.node = self.node()
+        if not self.options.node_archive:
+            self.options.node = self.node()
         # Everything that can fail (unpacking, dependencies, certificate) happens before a link moves.
+        if self.new_node:
+            self.unpack_node()
         fresh = [(package, self.unpack(package)) for package in packages if not package["keep"]]
         self.certificate()
+        upgrade = bool(known)
+        previous_node = self.node_link()
+        if upgrade:
+            self.remember_state(known)
+        try:
+            self.activate(packages, fresh, dict(known))
+        except BaseException as error:
+            if upgrade:
+                self.restore_state()
+                raise Refused(f"{error}; the previous installation is back") from error
+            raise
+        self.at(JOURNAL).unlink(missing_ok=True)
+        if self.new_node:
+            keep = {self.new_node, previous_node}
+            for folder in self.at("opt/synwave").glob("node-v*"):
+                if folder.name not in keep:
+                    shutil.rmtree(folder, ignore_errors=True)
+
+    def activate(self, packages: list[dict], fresh: list[tuple[dict, str]], known: dict) -> None:
+        """The changes a running machine sees: the links, the units and the services."""
+        if self.new_node:
+            self.switch("node", self.new_node)
+            self.tool_node = None
         for source, place, mode in UNITS:
             self.write(self.at(place), self.unit_text(source), mode)
         for name in SETTINGS:
@@ -451,30 +606,35 @@ class Installer:
             component = package["component"]
             agent = dict(package["files"]).get("dist/update-agent.mjs")
             if agent is not None:
-                self.write(self.at("opt/synwave/update-agent/update-agent.mjs"), agent, 0o644)
+                self.write(self.at(AGENT), agent, 0o644)
             before = known.get(component)
             entry = {"version": package["version"], "folder": folder}
             if before:
                 entry["previous"] = {"version": before["version"], "folder": before["folder"]}
             self.point(component, folder)
             known[component] = entry
-        self.write(self.at("var/lib/synwave-update/installed.json"), json.dumps(known).encode(), 0o644)
+        # The list of versions is written last: a run that is cut before leaves the old one.
+        record = json.dumps(known).encode()
         self.command(["systemctl", "daemon-reload"])
         if self.options.start or self.options.https:
             self.command(["systemctl", "enable", "synwave-server.service"])
             self.command(["systemctl", "restart", "synwave-server.service"])
             server = next(package for package in packages if package["component"] == "server")
-            if self.live and not self.healthy(server["version"]):
-                self.roll_back(known)
-                raise Refused("the server did not answer with the new version; the previous one is back where there was one")
+            if not self.healthy(server["version"]):
+                self.write(self.at(INSTALLED), record, 0o644)
+                raise Refused("the server did not answer with the new version")
         if self.options.https:
             self.command(["systemctl", "enable", "synwave-web.service"])
             self.command(["systemctl", "restart", "synwave-web.service"])
             # A started unit may still fail to listen: ask it over HTTPS before saying it is installed.
-            if self.live and not self.web_healthy():
-                raise Refused("installed, but Studio over HTTPS does not answer: see journalctl -u synwave-web")
+            if not self.web_healthy():
+                self.write(self.at(INSTALLED), record, 0o644)
+                raise Refused("Studio over HTTPS does not answer: see journalctl -u synwave-web")
+        self.write(self.at(INSTALLED), record, 0o644)
 
     def healthy(self, version: str) -> bool:
+        if not self.live:
+            return True
         for _ in range(30):
             try:
                 with urllib.request.urlopen(f"http://127.0.0.1:{SERVER_PORT}/api/health", timeout=2) as answer:
@@ -487,6 +647,8 @@ class Installer:
         return False
 
     def web_healthy(self) -> bool:
+        if not self.live:
+            return True
         o = self.options
         address = "127.0.0.1" if o.https_bind == "0.0.0.0" else o.https_bind
         # The certificate is not checked here: only that something of this machine answers the health request.
@@ -503,15 +665,6 @@ class Installer:
             time.sleep(1)
         return False
 
-    def roll_back(self, known: dict) -> None:
-        for component, entry in known.items():
-            previous = entry.get("previous")
-            if previous:
-                self.point(component, previous["folder"])
-                known[component] = previous
-        self.write(self.at("var/lib/synwave-update/installed.json"), json.dumps(known).encode(), 0o644)
-        self.command(["systemctl", "restart", "synwave-server.service"])
-
 
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description="Install SYNWAVE on a compute module. Without --apply only the plan is printed.")
@@ -527,7 +680,10 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--https-bind", help="address HTTPS listens on, the address of the machine to reach it from the network; default: the installed one, else 127.0.0.1")
     p.add_argument("--tls-cert", help="certificate to use instead of a self-signed one")
     p.add_argument("--tls-key", help="its private key")
-    p.add_argument("--node", help=f"node program (22 or newer) the services use, with npm beside it; default: the installed one, else {NODE}")
+    node = p.add_mutually_exclusive_group()
+    node.add_argument("--node", help=f"node program (22 or newer) the services use, with npm beside it; default: the installed one, else {NODE}")
+    node.add_argument("--node-archive", help="official node-vX.Y.Z-linux-arm64.tar.xz to unpack into /opt/synwave, for SYNWAVE alone")
+    p.add_argument("--node-sha256", help="its SHA-256, from SHASUMS256.txt of the same Node.js release")
     p.add_argument("--downgrade", action="store_true", help="allow an older version than the installed one")
     p.add_argument("--root", default="/", help="write into this folder instead of the system and run no system command")
     return p
@@ -536,6 +692,14 @@ def parser() -> argparse.ArgumentParser:
 def main(arguments: list[str] | None = None) -> int:
     installer = Installer(parser().parse_args(arguments))
     try:
+        if installer.at(JOURNAL).is_file():
+            if not installer.options.apply:
+                print("[synwave] a cut run is waiting: --apply first puts the previous installation back")
+            else:
+                if installer.live and os.geteuid() != 0:
+                    raise Refused("--apply needs root")
+                installer.restore_state()
+                print("[synwave] the previous installation is back after a cut run")
         packages = installer.check()
         for line in installer.plan(packages):
             print(f"[synwave] {line}")

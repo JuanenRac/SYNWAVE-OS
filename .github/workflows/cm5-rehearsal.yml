@@ -47,7 +47,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir "$RUNNER_TEMP/sources"
-          for name in SYNWAVE-SERVER SYNWAVE-STUDIO NEXUSWAVE-SERVER NEXUSWAVE-STUDIO; do
+          for name in SYNWAVE-SERVER SYNWAVE-STUDIO SYNWAVE-INFRA NEXUSWAVE-SERVER NEXUSWAVE-STUDIO; do
             url="https://github.com/$GITHUB_REPOSITORY_OWNER/$name"
             ref=main
             if git ls-remote --exit-code --heads "$url" "refs/heads/$BRANCH" > /dev/null; then ref="$BRANCH"; fi
@@ -80,6 +80,9 @@ jobs:
           sleep 5
           docker exec cm5 bash /work/tests/cm5_rehearsal/inside.sh rebooted
           bash tests/cm5_rehearsal/outside.sh cm5
+
+      - name: Upgrade, roll back, back up, restore and uninstall
+        run: docker exec cm5 bash /work/tests/cm5_rehearsal/inside.sh lifecycle
 
       - name: What the services said
         if: failure()

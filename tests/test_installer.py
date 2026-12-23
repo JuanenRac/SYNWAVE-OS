@@ -16,10 +16,12 @@ import tarfile
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 import install_cm5  # noqa: E402
+import manage_cm5  # noqa: E402
 
 
 @unittest.skipUnless(os.name == "posix" and shutil.which("openssl"), "the installer is for Linux and needs openssl")
@@ -229,6 +231,184 @@ class InstallerTest(unittest.TestCase):
         unit.parent.mkdir(parents=True)
         unit.write_text("[Unit]\nDescription=another\n", encoding="utf-8")
         self.assertIn("belongs to something else", self.run_installer("--apply")[1])
+
+    def upgrade_to(self, version: str) -> None:
+        self.package("server", version)
+        self.package("studio", version)
+
+    def target(self, name: str) -> str:
+        return os.readlink(self.root / "opt/synwave" / name)
+
+    def journal(self) -> Path:
+        return self.root / install_cm5.JOURNAL
+
+    def test_an_upgrade_that_does_not_answer_puts_everything_back(self):
+        self.assertEqual(self.run_installer("--apply")[0], 0)
+        unit = self.unit("synwave-server.service")
+        before = self.installed()
+        self.upgrade_to("1.0.1")
+        for failing in ("healthy", "web_healthy"):
+            with mock.patch.object(install_cm5.Installer, failing, return_value=False):
+                code, out = self.run_installer("--apply", "--https", "--node", "/opt/other/bin/node")
+            self.assertEqual(code, 1, failing)
+            self.assertIn("the previous installation is back", out)
+            self.assertEqual((self.target("server"), self.target("studio")), ("releases/server-1.0.0", "releases/studio-1.0.0"))
+            self.assertEqual(self.installed(), before)
+            self.assertEqual(self.unit("synwave-server.service"), unit)
+            self.assertFalse(self.journal().exists())
+        self.assertEqual(self.run_installer("--apply")[0], 0)
+        self.assertEqual(self.target("server"), "releases/server-1.0.1")
+
+    def test_a_rollback_leaves_alone_what_the_failed_run_did_not_change(self):
+        self.assertEqual(self.run_installer("--apply")[0], 0)
+        self.package("studio", "1.0.1")
+        self.assertEqual(self.run_installer("--apply")[0], 0)
+        self.package("server", "1.0.1")
+        with mock.patch.object(install_cm5.Installer, "healthy", return_value=False):
+            self.assertEqual(self.run_installer("--apply", "--start")[0], 1)
+        self.assertEqual((self.target("server"), self.target("studio")), ("releases/server-1.0.0", "releases/studio-1.0.1"))
+
+    def test_a_cut_upgrade_is_undone_by_the_next_run(self):
+        self.assertEqual(self.run_installer("--apply")[0], 0)
+        self.upgrade_to("1.0.1")
+        real = install_cm5.Installer.point
+
+        def cut(installer, component, folder):
+            real(installer, component, folder)
+            raise KeyboardInterrupt
+
+        # The power goes: nothing is put back by the run itself.
+        with mock.patch.object(install_cm5.Installer, "point", cut), \
+                mock.patch.object(install_cm5.Installer, "restore_state", return_value=False):
+            self.assertEqual(self.run_installer("--apply")[0], 1)
+        self.assertTrue(self.journal().is_file())
+        self.assertEqual(self.target("server"), "releases/server-1.0.1")
+        code, out = self.run_installer("--plan")
+        self.assertIn("a cut run is waiting", out)
+        self.assertEqual(self.target("server"), "releases/server-1.0.1")
+        with self.assertRaises(manage_cm5.Refused):
+            manage_cm5.rollback(manage_cm5.machine(str(self.root)), None, True)
+        for name in ("synwave-server-1.0.1.tgz", "synwave-studio-1.0.1.tgz"):
+            (self.packages / name).unlink()
+        code, out = self.run_installer("--apply")
+        self.assertEqual(code, 0, out)
+        self.assertIn("back after a cut run", out)
+        self.assertEqual(self.target("server"), "releases/server-1.0.0")
+        self.assertFalse(self.journal().exists())
+
+    def node_tarball(self, version: str, extra_link: str = "") -> tuple[str, str]:
+        top = f"node-v{version}-linux-arm64"
+        path = self.work / f"{top}.tar.xz"
+        with tarfile.open(path, "w:xz") as tar:
+            for name, data in ((f"{top}/bin/node", b"node"), (f"{top}/lib/npm-cli.js", b"npm")):
+                info = tarfile.TarInfo(name)
+                info.size, info.mode = len(data), 0o755
+                tar.addfile(info, io.BytesIO(data))
+            for name, target in ((f"{top}/bin/npm", "../lib/npm-cli.js"), (f"{top}/bin/out", extra_link)):
+                if target:
+                    info = tarfile.TarInfo(name)
+                    info.type, info.linkname = tarfile.SYMTYPE, target
+                    tar.addfile(info)
+        return str(path), hashlib.sha256(path.read_bytes()).hexdigest()
+
+    def test_an_own_node_is_unpacked_apart_and_kept_on_an_upgrade(self):
+        archive, digest = self.node_tarball("22.1.0")
+        code, out = self.run_installer("--apply", "--node-archive", archive, "--node-sha256", digest)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.target("node"), "node-v22.1.0")
+        self.assertEqual((self.root / "opt/synwave/node/bin/npm").read_bytes(), b"npm")
+        self.assertIn("ExecStart=/opt/synwave/node/bin/node /opt/synwave/server/dist/server.mjs\n",
+                      self.unit("synwave-server.service"))
+        self.assertIn("node-v22.1.0/bin/npm ci", out)
+        self.upgrade_to("1.0.1")
+        self.assertEqual(self.run_installer("--apply")[0], 0)
+        self.assertIn("ExecStart=/opt/synwave/node/bin/node ", self.unit("synwave-web.service"))
+        newer, newer_digest = self.node_tarball("22.2.0")
+        with mock.patch.object(install_cm5.Installer, "healthy", return_value=False):
+            self.assertEqual(self.run_installer("--apply", "--start", "--node-archive", newer, "--node-sha256", newer_digest)[0], 1)
+        self.assertEqual(self.target("node"), "node-v22.1.0")
+        self.assertEqual(self.run_installer("--apply", "--node-archive", newer, "--node-sha256", newer_digest)[0], 0)
+        self.assertEqual(self.target("node"), "node-v22.2.0")
+
+    def test_a_node_archive_that_is_changed_old_or_leaves_its_folder_is_refused(self):
+        archive, digest = self.node_tarball("22.1.0")
+        for options, reason in ((("--node-archive", archive), "64 hexadecimal"),
+                                (("--node-archive", archive, "--node-sha256", "0" * 64), "does not match"),
+                                (("--node-sha256", digest), "goes with")):
+            code, out = self.run_installer("--apply", *options)
+            self.assertEqual(code, 1)
+            self.assertIn(reason, out)
+        old, old_digest = self.node_tarball("20.1.0")
+        self.assertIn("22 or newer", self.run_installer("--apply", "--node-archive", old, "--node-sha256", old_digest)[1])
+        self.assertEqual(list(self.root.iterdir()), [])
+        bad, bad_digest = self.node_tarball("22.3.0", "../../../escape")
+        code, out = self.run_installer("--apply", "--node-archive", bad, "--node-sha256", bad_digest)
+        self.assertEqual(code, 1, out)
+        self.assertIn("unsafe entry", out)
+        self.assertFalse((self.root / "opt/synwave/node").exists())
+        self.assertFalse((self.root / "etc").exists())
+
+    def manage(self, *arguments: str) -> tuple[int, str]:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            code = manage_cm5.main(list(arguments))
+        return code, out.getvalue()
+
+    def test_verify_checks_the_packages_and_writes_nothing(self):
+        arguments = ("verify", "--packages", str(self.packages), "--public-key", self.public)
+        code, out = self.manage(*arguments)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(out.count("are right"), 2)
+        (self.packages / "synwave-studio-1.0.0.tgz.sig").write_text("0" * 128, encoding="ascii")
+        self.assertEqual(self.manage(*arguments)[0], 1)
+        self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_rollback_goes_to_the_previous_version_only_when_applied(self):
+        self.assertEqual(self.run_installer("--apply")[0], 0)
+        root = str(self.root)
+        self.assertEqual(self.manage("rollback", "--root", root)[0], 1)
+        self.upgrade_to("1.0.1")
+        self.assertEqual(self.run_installer("--apply")[0], 0)
+        code, out = self.manage("rollback", "--root", root)
+        self.assertIn("server: 1.0.1 back to 1.0.0", out)
+        self.assertEqual(self.target("server"), "releases/server-1.0.1")
+        with mock.patch.object(install_cm5.Installer, "healthy", return_value=False):
+            self.assertEqual(self.manage("rollback", "--apply", "--root", root)[0], 1)
+        self.assertEqual(self.target("server"), "releases/server-1.0.1")
+        code, out = self.manage("rollback", "--apply", "--root", root)
+        self.assertEqual(code, 0, out)
+        self.assertEqual((self.target("server"), self.target("studio")), ("releases/server-1.0.0", "releases/studio-1.0.0"))
+        self.assertEqual(self.installed()["server"]["previous"]["version"], "1.0.1")
+
+    def test_uninstall_keeps_the_data_unless_purged_and_touches_nothing_else(self):
+        root = str(self.root)
+        self.assertIn("not installed", self.manage("uninstall", "--root", root)[1])
+        for name in ("opt/nexuswave/keep", "etc/systemd/system/nexuswave-server.service", "var/lib/synwave/data/state.json"):
+            (self.root / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / name).write_text("x", encoding="utf-8")
+        self.assertEqual(self.run_installer("--apply")[0], 0)
+        code, out = self.manage("uninstall", "--root", root)
+        self.assertEqual(code, 0, out)
+        self.assertTrue((self.root / "opt/synwave/server").exists(), "a plan removes nothing")
+        code, out = self.manage("uninstall", "--apply", "--root", root)
+        self.assertEqual(code, 0, out)
+        self.assertFalse((self.root / "opt/synwave").exists())
+        self.assertEqual(sorted(p.name for p in (self.root / "etc/systemd/system").iterdir()), ["nexuswave-server.service"])
+        for name in ("etc/synwave/security.json", "var/lib/synwave/data/state.json", "opt/nexuswave/keep"):
+            self.assertTrue((self.root / name).is_file(), name)
+        self.assertEqual(self.run_installer("--apply")[0], 0)
+        self.assertEqual(self.manage("uninstall", "--purge", "--apply", "--root", root)[0], 0)
+        self.assertFalse((self.root / "etc/synwave").exists())
+        self.assertFalse((self.root / "var/lib/synwave").exists())
+        self.assertTrue((self.root / "opt/nexuswave/keep").is_file())
+
+    def test_uninstall_stops_at_a_unit_of_another_program(self):
+        self.assertEqual(self.run_installer("--apply")[0], 0)
+        (self.root / "etc/systemd/system/synwave-web.service").write_text("[Unit]\nDescription=another\n", encoding="utf-8")
+        code, out = self.manage("uninstall", "--purge", "--apply", "--root", str(self.root))
+        self.assertEqual(code, 1)
+        self.assertIn("belongs to something else", out)
+        self.assertTrue((self.root / "opt/synwave/server").exists())
 
 
 if __name__ == "__main__":
