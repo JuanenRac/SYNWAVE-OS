@@ -19,6 +19,7 @@ cp "$sources/SYNWAVE-SERVER/tools/sign_package.mjs" "$sources/SYNWAVE-INFRA/scri
 cd "$sources/NEXUSWAVE-SERVER"
 tar -czf "$out/nexuswave/nexuswave-server-$(version nexuswave.project.json).tgz" dist package.json package-lock.json LICENSE
 cp -r deploy "$out/nexuswave/deploy"
+cp tools/sign_package.mjs "$out/nexuswave/"
 cd "$sources/NEXUSWAVE-STUDIO"
 tar -czf "$out/nexuswave/nexuswave-studio-$(version nexuswave.project.json).tgz" dist LICENSE
 (cd "$out/nexuswave" && sha256sum -- *.tgz > SHA256SUMS)
