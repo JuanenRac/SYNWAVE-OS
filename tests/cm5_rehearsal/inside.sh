@@ -7,6 +7,9 @@
 set -euo pipefail
 here=/work/tests
 node=/opt/node22/bin/node
+own=/opt/synwave/node/bin/node
+archive="$(echo /opt/node-archive/node-v22.*.tar.xz)"
+archive_sha="$(cat /opt/node-archive/sha256)"
 syn=https://synwave.test:8471
 nex=https://nexuswave.test:18543
 synca=/etc/synwave/tls/server.crt
@@ -52,7 +55,11 @@ check_ports() {
 check_nodes() {
   for unit in synwave-server synwave-web nexuswave-server nexuswave-web nexuswave-maintenance; do
     pid="$(systemctl show -p MainPID --value "$unit")"
-    is "$(readlink "/proc/$pid/exe")" "$node" "node of $unit"
+    case "$unit" in
+      synwave-*) expected="$(readlink -f "$own")" ;;
+      *) expected="$node" ;;
+    esac
+    is "$(readlink "/proc/$pid/exe")" "$expected" "node of $unit"
     case "$unit" in
       nexuswave-maintenance) ;;
       *) [ "$(ps -o uid= -p "$pid" | tr -d ' ')" != 0 ] || die "$unit runs as root" ;;
@@ -99,6 +106,58 @@ check_sessions() {
     "" "" '"state"'; then die "NEXUSWAVE event socket open without signing in"; fi
 }
 
+install_synwave() {
+  python3 /work/tools/install_cm5.py --packages "${packages:-/root/synwave}" --public-host synwave.test --public-key "$public" "$@"
+}
+manage_synwave() { python3 /work/tools/manage_cm5.py "$@"; }
+health_version() { curl -fsS --cacert "$synca" "$syn/api/health" | jq -er .version; }
+
+# An upgrade that does not answer, one that does, the way back, the backup of the state and the uninstall.
+check_lifecycle() {
+  public="$(cat /root/public)"
+  old="$(health_version)"
+
+  step "an upgrade whose server stops at once is undone"
+  if packages=/root/broken install_synwave --apply --https; then die "a broken upgrade was accepted"; fi
+  is "$(health_version)" "$old" "version after a failed upgrade"
+  all_active
+  check_sessions
+
+  step "an upgrade, then the way back"
+  packages=/root/next install_synwave --apply --https
+  [ "$(health_version)" != "$old" ] || die "the upgrade did not change the version"
+  manage_synwave rollback --apply
+  is "$(health_version)" "$old" "version after rollback"
+  check_sessions
+
+  step "backup of settings and state, loss, restore"
+  systemctl stop synwave-server
+  python3 /packages/synwave/backup_machine.py create /root/synwave-all.tgz --data
+  rm /var/lib/synwave/data/users.json
+  python3 /packages/synwave/backup_machine.py restore /root/synwave-all.tgz --apply
+  systemctl start synwave-server
+  all_active
+  check_sessions
+
+  step "uninstall leaves the other software and, unless asked, the data"
+  manage_synwave uninstall --apply
+  [ ! -e /opt/synwave ] || die "/opt/synwave is still there"
+  is "$(find /etc/systemd/system -name 'synwave-*' | wc -l)" 0 "units left"
+  for port in 8470 8471; do ! ss -ltnH "sport = :$port" | grep -q . || die "port $port still listens"; done
+  for unit in nexuswave-server nexuswave-web nexuswave-maintenance neighbours; do
+    systemctl is-active --quiet "$unit" || die "$unit stopped with the uninstall of SYNWAVE"
+  done
+  [ -f /etc/synwave/security.json ] && [ -f /var/lib/synwave/data/users.json ] || die "data was removed without --purge"
+  install_synwave --apply --https --https-bind 0.0.0.0 --node-archive "$archive" --node-sha256 "$archive_sha"
+  all_active
+  check_sessions
+  manage_synwave uninstall --purge --apply
+  for path in /opt/synwave /etc/synwave /var/lib/synwave /var/lib/private/synwave /var/lib/synwave-update; do
+    [ ! -e "$path" ] || die "$path is still there after --purge"
+  done
+  is "$(curl -s -o /dev/null -w '%{http_code}' --cacert "$nexca" "$nex/healthz")" 200 "NEXUSWAVE after the purge of SYNWAVE"
+}
+
 kept() {
   sha256sum /etc/synwave/*.env /etc/synwave/security.json "$synca" /etc/synwave/tls/server.key \
     /opt/nexuswave/etc/*.env "$nexca" /opt/nexuswave/etc/tls/server.key
@@ -115,7 +174,8 @@ if [ "${1:-}" = rebooted ]; then
   check_login_is_needed
   check_sessions
   [ "$(kept)" = "$(cat /root/kept)" ] || die "settings or certificates changed"
-  echo "REHEARSAL=PASS (after restart)"
+  check_lifecycle
+  echo "REHEARSAL=PASS (after restart, upgrade, rollback, backup, uninstall)"
   exit 0
 fi
 
@@ -128,11 +188,30 @@ openssl genpkey -algorithm ed25519 -out /root/rehearsal-key.pem
 cp /packages/synwave/*.tgz /root/
 mkdir -p /root/synwave && mv /root/synwave-*.tgz /root/synwave/
 public="$("$node" /packages/synwave/sign_package.mjs --key /root/rehearsal-key.pem /root/synwave/*.tgz | sed -n 's/^public key: //p')"
-rm /root/rehearsal-key.pem
+echo "$public" > /root/public
 
-install_synwave() {
-  python3 /work/tools/install_cm5.py --packages /root/synwave --public-host synwave.test --public-key "$public" "$@"
-}
+# Two newer server packages for later: one that stops at once and one that only carries another version number.
+server="$(echo /root/synwave/synwave-server-*.tgz)"
+current="$(basename "$server" .tgz)"
+current="${current#synwave-server-}"
+newer="${current%.*}.$((${current##*.} + 1))"
+for kind in broken next; do
+  mkdir -p "/root/$kind" /tmp/repack
+  cp /root/synwave/synwave-studio-* "/root/$kind/"
+  tar -xzf "$server" -C /tmp/repack
+  jq --arg v "$newer" '.version = $v' /tmp/repack/package.json > /tmp/repack/package.new
+  mv /tmp/repack/package.new /tmp/repack/package.json
+  if [ "$kind" = broken ]; then
+    echo 'process.exit(1);' > /tmp/repack/dist/server.mjs
+  else
+    sed -i "s/\"${current//./\\.}\"/\"$newer\"/g" /tmp/repack/dist/server.mjs
+    grep -qF "\"$newer\"" /tmp/repack/dist/server.mjs || die "the version is not where it was expected in server.mjs"
+  fi
+  tar -czf "/root/$kind/synwave-server-$newer.tgz" -C /tmp/repack dist package.json package-lock.json LICENSE
+  "$node" /packages/synwave/sign_package.mjs --key /root/rehearsal-key.pem "/root/$kind/synwave-server-$newer.tgz" > /dev/null
+  rm -rf /tmp/repack
+done
+rm /root/rehearsal-key.pem
 install_nexuswave() {
   bash /packages/nexuswave/deploy/install.sh "$@"
 }
@@ -147,10 +226,11 @@ step "ports of other software are refused"
 if install_synwave --node "$node" --https-port 18543 --apply; then die "SYNWAVE took a port of NEXUSWAVE"; fi
 if install_nexuswave --node "$node" --https-port 8471 "${nexargs[@]}"; then die "NEXUSWAVE took a port of SYNWAVE"; fi
 
-step "SYNWAVE: plan, install on this computer only, then open HTTPS to the network"
-install_synwave --node "$node" --plan --https
+step "SYNWAVE: plan, install with a Node.js of its own on this computer only, then open HTTPS to the network"
+python3 /work/tools/manage_cm5.py verify --packages /root/synwave --public-key "$public"
+install_synwave --node-archive "$archive" --node-sha256 "$archive_sha" --plan --https
 [ ! -e /opt/synwave ] || die "a plan wrote something"
-install_synwave --node "$node" --apply --start | tee /root/syn1.log
+install_synwave --node-archive "$archive" --node-sha256 "$archive_sha" --apply --start | tee /root/syn1.log
 install_synwave --apply --https --https-bind 0.0.0.0 | tee /root/syn2.log
 
 step "NEXUSWAVE: plan, then install beside it"

@@ -4,6 +4,14 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- `--node-archive` and `--node-sha256` in the installer: an official Node.js 22 archive, checked by its SHA-256, is unpacked into `/opt/synwave` for SYNWAVE alone.
+- `tools/manage_cm5.py`: `verify` checks signed packages without root, `rollback` goes back to the previous version and `uninstall` removes programs and units, keeping settings and data unless `--purge` is given. Rollback and uninstall only print a plan without `--apply`.
+- An upgrade is undone as a whole (programs, unit files, Node.js) when the server or Studio does not answer, and a cut run is undone by the next one.
+- `docs/INSTALL.md`: installing, upgrading, backup, uninstalling and which steps need sudo.
+- The installation rehearsal also covers the own Node.js, a failed upgrade, rollback, backup and restore, and uninstall. Still not a real machine.
+
 ### Security
 
 - The test of the HTTPS front asks for TLS 1.2 or newer and its stand-in server drops line breaks from the header it echoes (code scanning alerts). The front itself does not change.
