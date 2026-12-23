@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Changed
+
+- README (eight languages) brought up to date from the shared sources: what is here today and the features row of the status table now say what is in the repository.
+
 ## [0.0.2] - First release
 
 ### Added

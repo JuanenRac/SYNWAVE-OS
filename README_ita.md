@@ -76,7 +76,7 @@ sudo python3 tools/install_cm5.py --packages <folder> --public-host <name> --pub
 - Scrive solo in `/opt/synwave`, `/etc/synwave`, `/var/lib/synwave-update` e nelle unità `synwave-*`. Non crea utenti (ogni servizio usa `DynamicUser`) e non tocca il firewall.
 - Porte: il server su `127.0.0.1:8470`, Studio in HTTPS su `8471` (`--https-port`). Le porte note per appartenere ad altro software della stessa macchina vengono rifiutate.
 - Nulla viene avviato senza `--start` (server) o `--https` (server e HTTPS). HTTPS ascolta solo sul computer locale finché `--https-bind` non indica l'indirizzo della macchina.
-- In un aggiornamento le impostazioni e il certificato esistenti restano. Senza `--tls-cert` e `--tls-key` viene creato un certificato autofirmato, di cui il browser avvisa.
+- In un aggiornamento le impostazioni e il certificato esistenti restano; `--https-bind` e `--https-port`, se indicati, sostituiscono indirizzo e porta in `web.env`. Senza `--tls-cert` e `--tls-key` viene creato un certificato autofirmato, di cui il browser avvisa.
 - Imposta `SYNWAVE_DATA_DIR=/var/lib/synwave/data` (stato, utenti e la loro chiave). Alla prima installazione crea sulla macchina un token di amministratore casuale: `/etc/synwave/security.json` ne conserva lo SHA-256 e `/etc/synwave/first-admin-token` (solo root) il token, che non viene mai mostrato. Accedi con esso in Studio, crea gli utenti e poi elimina il file. systemd consegna al server una copia del file di sicurezza (`systemd/synwave-server.service.d/security.conf`).
 - `SYNWAVE_TRUST_PROXY=1` è impostato solo con `--https`.
 - Per leggere qualsiasi dato bisogna accedere: senza token il server risponde solo a `/api/health` e `/api/info` (nome, versione, stato del servizio).
@@ -86,7 +86,7 @@ sudo python3 tools/install_cm5.py --packages <folder> --public-host <name> --pub
 
 ## 🔧 Cosa c'è oggi
 
-Un'unità di servizio per il server con la sua configurazione, le unità dell'agente di aggiornamento (disattivato per impostazione predefinita), un programma di installazione per un modulo di calcolo e un piccolo server HTTPS per Studio, con test. Nulla è stato provato su una macchina reale.
+Un'unità di servizio per il server con la sua configurazione, le unità dell'agente di aggiornamento (disattivato per impostazione predefinita), un programma di installazione per un modulo di calcolo e un piccolo server HTTPS per Studio, con test. Nulla è stato provato su una macchina reale. L'installatore può verificare i pacchetti, tornare alla versione precedente, disinstallare e usare un proprio Node.js, e i suoi passaggi sono provati in GitHub Actions, che non è una macchina reale.
 
 ## 📊 Stato del progetto
 

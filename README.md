@@ -76,7 +76,7 @@ sudo python3 tools/install_cm5.py --packages <folder> --public-host <name> --pub
 - It writes only `/opt/synwave`, `/etc/synwave`, `/var/lib/synwave-update` and the `synwave-*` units. It creates no user (every service uses `DynamicUser`) and does not touch the firewall.
 - Ports: the server on `127.0.0.1:8470`, Studio over HTTPS on `8471` (`--https-port`). Ports known to belong to other software of the same machine are refused.
 - Nothing is started without `--start` (server) or `--https` (server and HTTPS). HTTPS listens on this computer only until `--https-bind` names the address of the machine.
-- Existing settings and certificate are kept on an upgrade. Without `--tls-cert` and `--tls-key` a self-signed certificate is made, which a browser warns about.
+- Existing settings and certificate are kept on an upgrade; `--https-bind` and `--https-port`, when given, replace the address and port in `web.env`. Without `--tls-cert` and `--tls-key` a self-signed certificate is made, which a browser warns about.
 - It sets `SYNWAVE_DATA_DIR=/var/lib/synwave/data` (state, users and their key). On a first install it makes a random administrator token on the machine: `/etc/synwave/security.json` keeps its SHA-256 and `/etc/synwave/first-admin-token` (root only) the token, which is never printed. Sign in with it in Studio, create the users, then delete that file. systemd hands the server a copy of the security file (`systemd/synwave-server.service.d/security.conf`).
 - `SYNWAVE_TRUST_PROXY=1` is set only with `--https`.
 - Signing in is needed to read any data: the server answers only `/api/health` and `/api/info` (name, version, state of the service) without a token.
@@ -86,7 +86,7 @@ sudo python3 tools/install_cm5.py --packages <folder> --public-host <name> --pub
 
 ## 🔧 What is here today
 
-A service unit for the server with its configuration, the units of the update agent (off by default), an installer for a compute module and a small HTTPS server for Studio, with tests. None of it has been tried on a real machine.
+A service unit for the server with its configuration, the units of the update agent (off by default), an installer for a compute module and a small HTTPS server for Studio, with tests. None of it has been tried on a real machine. The installer can check packages, go back to the previous version, uninstall and use a Node.js of its own, and its steps are rehearsed in GitHub Actions, which is not a real machine.
 
 ## 📊 Project status
 

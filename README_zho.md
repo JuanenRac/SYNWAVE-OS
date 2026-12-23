@@ -76,7 +76,7 @@ sudo python3 tools/install_cm5.py --packages <folder> --public-host <name> --pub
 - 它只写入 `/opt/synwave`、`/etc/synwave`、`/var/lib/synwave-update` 和 `synwave-*` 单元。不创建任何用户（每个服务使用 `DynamicUser`），也不改动防火墙。
 - 端口：服务器在 `127.0.0.1:8470`，HTTPS 上的 Studio 在 `8471`（`--https-port`）。已知属于同一机器上其他软件的端口会被拒绝。
 - 不带 `--start`（服务器）或 `--https`（服务器和 HTTPS）就不启动任何内容。在用 `--https-bind` 指定本机地址之前，HTTPS 只在本机监听。
-- 升级时保留现有设置和证书。未提供 `--tls-cert` 和 `--tls-key` 时会生成自签名证书，浏览器会为此发出警告。
+- 升级时保留现有设置和证书；若给出 `--https-bind` 和 `--https-port`，则替换 `web.env` 中的地址和端口。未提供 `--tls-cert` 和 `--tls-key` 时会生成自签名证书，浏览器会为此发出警告。
 - 设置 `SYNWAVE_DATA_DIR=/var/lib/synwave/data`（状态、用户及其密钥）。首次安装时在机器上生成随机的管理员令牌：`/etc/synwave/security.json` 保存其 SHA-256，`/etc/synwave/first-admin-token`（仅 root）保存令牌本身，且从不打印。用它登录 Studio，创建用户后删除该文件。systemd 将安全文件的副本交给服务器（`systemd/synwave-server.service.d/security.conf`）。
 - 仅在使用 `--https` 时设置 `SYNWAVE_TRUST_PROXY=1`。
 - 读取任何数据都需要登录：没有令牌时，服务器只响应 `/api/health` 和 `/api/info`（名称、版本、服务状态）。
@@ -86,7 +86,7 @@ sudo python3 tools/install_cm5.py --packages <folder> --public-host <name> --pub
 
 ## 🔧 当前内容
 
-包含服务器的服务单元及其配置、更新代理的单元（默认关闭）、计算模块安装程序以及用于 Studio 的小型 HTTPS 服务器，并附测试。以上均未在真实机器上试过。
+包含服务器的服务单元及其配置、更新代理的单元（默认关闭）、计算模块安装程序以及用于 Studio 的小型 HTTPS 服务器，并附测试。以上均未在真实机器上试过。安装程序可以校验软件包、回退到上一版本、卸载并使用自带的 Node.js；其步骤在 GitHub Actions 中演练，但那并非真实机器。
 
 ## 📊 项目状态
 

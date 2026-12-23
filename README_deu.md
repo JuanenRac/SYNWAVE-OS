@@ -76,7 +76,7 @@ sudo python3 tools/install_cm5.py --packages <folder> --public-host <name> --pub
 - Geschrieben wird nur nach `/opt/synwave`, `/etc/synwave`, `/var/lib/synwave-update` und in die Units `synwave-*`. Es wird kein Benutzer angelegt (jeder Dienst nutzt `DynamicUser`) und die Firewall bleibt unangetastet.
 - Ports: der Server auf `127.0.0.1:8470`, Studio über HTTPS auf `8471` (`--https-port`). Ports, die bekanntermaßen anderer Software derselben Maschine gehören, werden abgelehnt.
 - Ohne `--start` (Server) oder `--https` (Server und HTTPS) wird nichts gestartet. HTTPS lauscht nur auf dem eigenen Rechner, bis `--https-bind` die Adresse der Maschine nennt.
-- Bei einem Upgrade bleiben Einstellungen und Zertifikat erhalten. Ohne `--tls-cert` und `--tls-key` wird ein selbstsigniertes Zertifikat erzeugt, vor dem der Browser warnt.
+- Bei einem Upgrade bleiben Einstellungen und Zertifikat erhalten; `--https-bind` und `--https-port` ersetzen, falls angegeben, Adresse und Port in `web.env`. Ohne `--tls-cert` und `--tls-key` wird ein selbstsigniertes Zertifikat erzeugt, vor dem der Browser warnt.
 - Er setzt `SYNWAVE_DATA_DIR=/var/lib/synwave/data` (Zustand, Benutzer und ihr Schlüssel). Bei der ersten Installation erzeugt er auf der Maschine ein zufälliges Administrator-Token: `/etc/synwave/security.json` speichert dessen SHA-256 und `/etc/synwave/first-admin-token` (nur root) das Token, das nie ausgegeben wird. Damit im Studio anmelden, die Benutzer anlegen und die Datei dann löschen. systemd übergibt dem Server eine Kopie der Sicherheitsdatei (`systemd/synwave-server.service.d/security.conf`).
 - `SYNWAVE_TRUST_PROXY=1` wird nur mit `--https` gesetzt.
 - Um Daten zu lesen, ist eine Anmeldung nötig: Ohne Token beantwortet der Server nur `/api/health` und `/api/info` (Name, Version, Zustand des Dienstes).
@@ -86,7 +86,7 @@ sudo python3 tools/install_cm5.py --packages <folder> --public-host <name> --pub
 
 ## 🔧 Was heute vorhanden ist
 
-Eine Service-Unit für den Server samt Konfiguration, die Units des Update-Agenten (standardmäßig aus), ein Installer für ein Rechenmodul und ein kleiner HTTPS-Server für Studio, mit Tests. Nichts davon wurde auf einer echten Maschine erprobt.
+Eine Service-Unit für den Server samt Konfiguration, die Units des Update-Agenten (standardmäßig aus), ein Installer für ein Rechenmodul und ein kleiner HTTPS-Server für Studio, mit Tests. Nichts davon wurde auf einer echten Maschine erprobt. Das Installationsprogramm kann Pakete prüfen, zur vorherigen Version zurückkehren, deinstallieren und ein eigenes Node.js verwenden; seine Schritte werden in GitHub Actions geprobt, was keine echte Maschine ist.
 
 ## 📊 Projektstatus
 
