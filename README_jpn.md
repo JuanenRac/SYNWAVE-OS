@@ -76,7 +76,7 @@ sudo python3 tools/install_cm5.py --packages <folder> --public-host <name> --pub
 - 書き込むのは `/opt/synwave`、`/etc/synwave`、`/var/lib/synwave-update` と `synwave-*` ユニットだけです。ユーザーは作成せず（各サービスは `DynamicUser` を使います）、ファイアウォールにも触れません。
 - ポート：サーバーは `127.0.0.1:8470`、HTTPS の Studio は `8471`（`--https-port`）。同じマシンの他のソフトウェアが使うと分かっているポートは拒否します。
 - `--start`（サーバー）または `--https`（サーバーと HTTPS）を指定しない限り何も起動しません。`--https-bind` でマシンのアドレスを指定するまで、HTTPS は自機でしか待ち受けません。
-- アップグレードでは既存の設定と証明書を残します。`--tls-cert` と `--tls-key` がない場合は自己署名証明書を作り、ブラウザーが警告を表示します。
+- アップグレードでは既存の設定と証明書を残します。`--https-bind` と `--https-port` を指定すると `web.env` のアドレスとポートを置き換えます。`--tls-cert` と `--tls-key` がない場合は自己署名証明書を作り、ブラウザーが警告を表示します。
 - `SYNWAVE_DATA_DIR=/var/lib/synwave/data`（状態、ユーザー、その鍵）を設定します。初回インストールでは、マシン上で管理者トークンをランダムに作ります。`/etc/synwave/security.json` にはその SHA-256 を、`/etc/synwave/first-admin-token`（root のみ）にはトークンを保存し、画面には表示しません。そのトークンで Studio にサインインしてユーザーを作成し、ファイルを削除してください。セキュリティファイルは systemd がコピーをサーバーに渡します（`systemd/synwave-server.service.d/security.conf`）。
 - `SYNWAVE_TRUST_PROXY=1` は `--https` の場合にだけ設定します。
 - データを読むにはサインインが必要です。トークンなしでサーバーが応答するのは `/api/health` と `/api/info`（名前、バージョン、サービスの状態）だけです。
@@ -86,7 +86,7 @@ sudo python3 tools/install_cm5.py --packages <folder> --public-host <name> --pub
 
 ## 🔧 現時点の内容
 
-サーバーのサービスユニットと設定、更新エージェントのユニット（既定で無効）、演算モジュール用インストーラー、Studio 用の小さな HTTPS サーバーがあり、テスト付きです。いずれも実機では試していません。
+サーバーのサービスユニットと設定、更新エージェントのユニット（既定で無効）、演算モジュール用インストーラー、Studio 用の小さな HTTPS サーバーがあり、テスト付きです。いずれも実機では試していません。インストーラーはパッケージの検証、前のバージョンへの復帰、アンインストール、専用の Node.js の使用ができ、手順は GitHub Actions でリハーサルします（実機ではありません）。
 
 ## 📊 プロジェクトの状況
 

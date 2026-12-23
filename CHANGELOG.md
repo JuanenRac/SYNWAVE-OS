@@ -4,6 +4,9 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Changed
+
+- README (eight languages) brought up to date from the shared sources: what is here today and the features row of the status table now say what is in the repository.
 - The installation rehearsal signs the NEXUSWAVE packages with the key of the run and passes `--apply` to the NEXUSWAVE installer when it takes it.
 
 ## [0.0.2] - First release

@@ -76,7 +76,7 @@ sudo python3 tools/install_cm5.py --packages <folder> --public-host <name> --pub
 - Il n'écrit que dans `/opt/synwave`, `/etc/synwave`, `/var/lib/synwave-update` et les unités `synwave-*`. Il ne crée aucun utilisateur (chaque service utilise `DynamicUser`) et ne touche pas au pare-feu.
 - Ports : le serveur sur `127.0.0.1:8470`, Studio en HTTPS sur `8471` (`--https-port`). Les ports connus pour appartenir à un autre logiciel de la même machine sont refusés.
 - Rien n'est démarré sans `--start` (serveur) ou `--https` (serveur et HTTPS). HTTPS n'écoute que sur la machine locale tant que `--https-bind` ne donne pas l'adresse de la machine.
-- Les réglages et le certificat existants sont conservés lors d'une mise à niveau. Sans `--tls-cert` ni `--tls-key`, un certificat autosigné est créé, dont le navigateur avertit.
+- Les réglages et le certificat existants sont conservés lors d'une mise à niveau ; `--https-bind` et `--https-port`, s'ils sont indiqués, remplacent l'adresse et le port de `web.env`. Sans `--tls-cert` ni `--tls-key`, un certificat autosigné est créé, dont le navigateur avertit.
 - Il définit `SYNWAVE_DATA_DIR=/var/lib/synwave/data` (état, utilisateurs et leur clé). À la première installation, il crée sur la machine un jeton d'administrateur aléatoire : `/etc/synwave/security.json` garde son SHA-256 et `/etc/synwave/first-admin-token` (root seulement) le jeton, qui n'est jamais affiché. Connectez-vous avec lui dans Studio, créez les utilisateurs, puis supprimez ce fichier. systemd remet au serveur une copie du fichier de sécurité (`systemd/synwave-server.service.d/security.conf`).
 - `SYNWAVE_TRUST_PROXY=1` n'est posé qu'avec `--https`.
 - Il faut se connecter pour lire la moindre donnée : sans jeton, le serveur ne répond qu'à `/api/health` et `/api/info` (nom, version, état du service).
@@ -86,7 +86,7 @@ sudo python3 tools/install_cm5.py --packages <folder> --public-host <name> --pub
 
 ## 🔧 Ce qui existe aujourd'hui
 
-Une unité de service pour le serveur avec sa configuration, les unités de l'agent de mise à jour (désactivé par défaut), un installateur pour un module de calcul et un petit serveur HTTPS pour Studio, avec des tests. Rien n'a été essayé sur une machine réelle.
+Une unité de service pour le serveur avec sa configuration, les unités de l'agent de mise à jour (désactivé par défaut), un installateur pour un module de calcul et un petit serveur HTTPS pour Studio, avec des tests. Rien n'a été essayé sur une machine réelle. L'installateur peut vérifier les paquets, revenir à la version précédente, désinstaller et utiliser son propre Node.js, et ses étapes sont répétées dans GitHub Actions, qui n'est pas une machine réelle.
 
 ## 📊 État du projet
 

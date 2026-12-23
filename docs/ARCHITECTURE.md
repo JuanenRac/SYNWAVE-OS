@@ -30,10 +30,12 @@ sudo python3 tools/install_cm5.py --packages <folder> --public-host <name> --pub
 
 `tools/synwave_web.mjs` (unit `synwave-web.service`, settings `config/web.env`) serves the built Studio over HTTPS and passes `/api` and `/ws` to the server. The proxy drops what a client sends about its address and sets `X-Forwarded-For` itself. The server believes it only with `SYNWAVE_TRUST_PROXY=1`, so that failed sign-ins are counted for each client. The installer has not been run on a real machine.
 
+## Installation rehearsal
+
 The workflow `cm5-rehearsal.yml` installs SYNWAVE and NEXUSWAVE together on an arm64 runner of GitHub, inside a Debian trixie container with systemd that keeps Node.js 20 as the system's and holds the ports of other software. It checks signing in, HTTPS from the network, the live channels, a restart and a second run (`tests/cm5_rehearsal/`). Kernel, firmware, storage and network are those of the runner, not of the compute module.
 
 ## Today
 
-A service unit for the server with its configuration, the units of the update agent (off by default), an installer for a compute module and a small HTTPS server for Studio, with tests. None of it has been tried on a real machine.
+A service unit for the server with its configuration, the units of the update agent (off by default), an installer for a compute module and a small HTTPS server for Studio, with tests. None of it has been tried on a real machine. The installer can check packages, go back to the previous version, uninstall and use a Node.js of its own, and its steps are rehearsed in GitHub Actions, which is not a real machine.
 
 ![Architecture](../images/architecture.svg)
