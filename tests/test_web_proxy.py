@@ -30,7 +30,8 @@ class Upstream(BaseHTTPRequestHandler):
             self.send_response(101)
             self.send_header("Upgrade", "websocket")
             self.send_header("Connection", "Upgrade")
-            self.send_header("X-Origin", self.headers.get("Origin", ""))
+            # Echoed for the test to read; without line breaks, it cannot add headers of its own.
+            self.send_header("X-Origin", self.headers.get("Origin", "").replace("\r", "").replace("\n", ""))
             self.end_headers()
             self.wfile.write(self.rfile.read(4))
             self.close_connection = True
@@ -91,7 +92,9 @@ class ProxyTest(unittest.TestCase):
         cls.port = int(match.group(1))
 
     def context(self):
-        return ssl.create_default_context(cafile=str(self.certificate))
+        context = ssl.create_default_context(cafile=str(self.certificate))
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
+        return context
 
     def ask(self, path, method="GET", body=None, headers=None):
         connection = http.client.HTTPSConnection("localhost", self.port, context=self.context(), timeout=10)
@@ -125,6 +128,7 @@ class ProxyTest(unittest.TestCase):
     def test_the_live_channel_is_joined_and_keeps_its_origin(self):
         with socket.create_connection(("127.0.0.1", self.port), timeout=10) as raw:
             with self.context().wrap_socket(raw, server_hostname="localhost") as link:
+                self.assertIn(link.version(), ("TLSv1.2", "TLSv1.3"))
                 link.sendall(b"GET /ws HTTP/1.1\r\nHost: localhost\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n"
                              b"Origin: https://localhost:8471\r\n\r\n")
                 got = b""

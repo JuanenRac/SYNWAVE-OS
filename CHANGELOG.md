@@ -4,6 +4,11 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Security
+
+- The test of the HTTPS front asks for TLS 1.2 or newer and its stand-in server drops line breaks from the header it echoes (code scanning alerts). The front itself does not change.
+- The stand-in for other software in the installation rehearsal holds its ports on loopback instead of on every network interface.
+
 ### Fixed
 
 - `--https-bind` and `--https-port` given on a later run of the installer are now written into the installed `web.env`; before, the old values stayed and the plan showed the new ones. Without the options the installed values are kept, and with `--https` the address of Studio is added to the origins the server accepts.
