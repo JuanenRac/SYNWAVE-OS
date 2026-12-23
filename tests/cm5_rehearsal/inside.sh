@@ -218,11 +218,17 @@ for kind in broken next; do
   "$node" /packages/synwave/sign_package.mjs --key /root/rehearsal-key.pem "/root/$kind/synwave-server-$newer.tgz" > /dev/null
   rm -rf /tmp/repack
 done
+for package in /root/nexuswave-*.tgz; do
+  "$node" /packages/nexuswave/sign_package.mjs --key /root/rehearsal-key.pem "$package" > /dev/null
+done
 rm /root/rehearsal-key.pem
+# An installer that changes something only with --apply gets it, except when it is asked for a plan.
 install_nexuswave() {
-  bash /packages/nexuswave/deploy/install.sh "$@"
+  local mode=()
+  if grep -qF -- '--apply)' /packages/nexuswave/deploy/install.sh && [[ " $* " != *" --plan "* ]]; then mode=(--apply); fi
+  bash /packages/nexuswave/deploy/install.sh ${mode[@]+"${mode[@]}"} "$@"
 }
-nexargs=(--server "$(ls /root/nexuswave-server-*.tgz)" --studio "$(ls /root/nexuswave-studio-*.tgz)")
+nexargs=(--public-key "$public" --server "$(ls /root/nexuswave-server-*.tgz)" --studio "$(ls /root/nexuswave-studio-*.tgz)")
 
 step "without --node the old Node.js of the system is refused"
 if install_synwave --apply; then die "SYNWAVE accepted Node.js 20"; fi
