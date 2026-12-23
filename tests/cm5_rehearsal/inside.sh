@@ -110,7 +110,8 @@ install_synwave() {
   python3 /work/tools/install_cm5.py --packages "${packages:-/root/synwave}" --public-host synwave.test --public-key "$public" "$@"
 }
 manage_synwave() { python3 /work/tools/manage_cm5.py "$@"; }
-health_version() { curl -fsS --cacert "$synca" "$syn/api/health" | jq -er .version; }
+# A restarted service needs a moment to listen.
+health_version() { curl -fsS --retry 30 --retry-delay 1 --retry-all-errors --cacert "$synca" "$syn/api/health" | jq -er .version; }
 
 # An upgrade that does not answer, one that does, the way back, the backup of the state and the uninstall.
 check_lifecycle() {
