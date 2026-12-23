@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.0.2] - First release
+
 ### Added
 
 - `--node-archive` and `--node-sha256` in the installer: an official Node.js 22 archive, checked by its SHA-256, is unpacked into `/opt/synwave` for SYNWAVE alone.
