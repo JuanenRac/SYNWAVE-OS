@@ -15,6 +15,7 @@ All notable changes to this project are documented here.
 ### Changed
 
 - Project manifest: `evidence` is now `simulator`, from `tests/fpga_emulator/guest_test.c` (the driver against a simulated device in QEMU, workflow of the FPGA driver). The maturity does not change; nothing has run on hardware.
+- README (eight languages): the number of automated tests is the one the CI of main runs.
 
 ## [0.0.3] - FPGA driver, upgrade rehearsal and system hardening
 
