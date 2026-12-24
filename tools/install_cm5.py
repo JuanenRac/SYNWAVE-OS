@@ -7,7 +7,9 @@
 """Installs SYNWAVE-SERVER and SYNWAVE-STUDIO on a Linux arm64 machine that may already run other software.
 
 Without --apply (or with --plan) it only prints what it would do. An upgrade is one step: the previous programs, unit
-files and Node.js come back when the new ones do not answer, or on the next run when this one was cut. On a first install it makes the token of the first
+files, settings, certificate and Node.js come back when the new ones do not answer, or on the next run when this one was
+cut; the state of the server is copied before its new version starts. The certificate is made once and then kept, so that
+a screen paired with its fingerprint keeps working (manage_cm5.py fingerprint shows it). On a first install it makes the token of the first
 administrator on the machine, in /etc/synwave/first-admin-token (root only); it is never printed. It writes under /opt/synwave, /etc/synwave,
 /var/lib/synwave-update and its own unit files, creates no user (the services use DynamicUser), never touches the
 firewall and starts nothing unless --start or --https is given. Packages have to be signed (see SYNWAVE-INFRA).
@@ -66,6 +68,12 @@ JOURNAL = "var/lib/synwave-update/install-journal.json"
 INSTALLED = "var/lib/synwave-update/installed.json"
 AGENT = "opt/synwave/update-agent/update-agent.mjs"
 SECURITY_CREDENTIAL = "/run/credentials/synwave-server.service/security.json"
+CERTIFICATE = "etc/synwave/tls/server.crt"
+KEY = "etc/synwave/tls/server.key"
+# The state of the server. The history of the readings is left out of the copy: it grows large and no program needs it.
+STATE = "var/lib/synwave/data"
+LEFT_OUT = "history"
+STATE_COPY = "var/lib/synwave-update/data-before-upgrade"
 
 
 class Refused(Exception):
@@ -79,6 +87,43 @@ def version_key(version: str) -> tuple[int, ...]:
 
 def run(command: list[str]) -> subprocess.CompletedProcess[bytes]:
     return subprocess.run(command, capture_output=True, check=False)
+
+
+def certificate_der(pem: bytes) -> bytes:
+    """The first certificate of a PEM file: the one of this server, also when a chain follows it."""
+    found = re.search(rb"-----BEGIN CERTIFICATE-----.+?-----END CERTIFICATE-----", pem, flags=re.DOTALL)
+    try:
+        if found is None:
+            raise ValueError("no certificate")
+        return ssl.PEM_cert_to_DER_cert(found.group(0).decode("ascii"))
+    except ValueError as error:
+        raise Refused("the certificate file holds no readable certificate") from error
+
+
+def fingerprint_lines(der: bytes) -> list[str]:
+    """SHA-256 of the certificate, written as the screen writes it: two lines of 16 bytes."""
+    pairs = [f"{byte:02X}" for byte in hashlib.sha256(der).digest()]
+    return [":".join(pairs[:16]), ":".join(pairs[16:])]
+
+
+def state_files(folder: Path) -> dict[str, Path]:
+    """The files of the state of the server but the history. A link inside is refused: a copy would not hold its content."""
+    # The folder itself is reached through the link systemd makes (var/lib/synwave -> private/synwave).
+    base = folder.resolve()
+    found: dict[str, Path] = {}
+
+    def failed(error: OSError) -> None:
+        raise Refused(f"the state of the server cannot be read: {error}")
+
+    for where, folders, files in os.walk(base, onerror=failed):
+        if Path(where) == base and LEFT_OUT in folders:
+            folders.remove(LEFT_OUT)
+        for name in folders + files:
+            if Path(where, name).is_symlink():
+                raise Refused(f"{Path(where, name)} is a link: a copy of the state would not hold what it points at")
+        for name in files:
+            found[Path(where, name).relative_to(base).as_posix()] = Path(where, name)
+    return found
 
 
 def signature_ok(public_key: str, message: bytes, signature: bytes) -> bool:
@@ -255,6 +300,15 @@ class Installer:
         for path in (o.tls_cert, o.tls_key):
             if path and not Path(path).is_file():
                 raise Refused(f"{path} does not exist")
+        if o.tls_cert:
+            try:
+                ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER).load_cert_chain(o.tls_cert, o.tls_key, password="")
+            except (ssl.SSLError, OSError) as error:
+                raise Refused("--tls-cert and --tls-key are not a certificate and its key without a password") from error
+        elif os.path.lexists(self.at(CERTIFICATE)) != os.path.lexists(self.at(KEY)):
+            # Making a new pair here would change the fingerprint the screens trust.
+            raise Refused(f"only one of /{CERTIFICATE} and /{KEY} is there: put the other one back (a backup), "
+                          "or remove both to make a new certificate and pair every screen again")
         prefix = self.at("opt/synwave")
         if prefix.is_dir() and any(prefix.iterdir()) and not (prefix / ".synwave-install").is_file() and not (prefix / "releases").is_dir():
             raise Refused(f"{prefix} holds something this installer did not put there")
@@ -387,13 +441,15 @@ class Installer:
             lines.append("make the first administrator: /etc/synwave/security.json, its token in /etc/synwave/first-admin-token (root only, never printed)")
         if o.tls_cert:
             lines.append("copy the given certificate and key to /etc/synwave/tls/")
-        elif self.at("etc/synwave/tls/server.crt").exists():
-            lines.append("keep the existing certificate in /etc/synwave/tls/")
+        elif self.at(CERTIFICATE).exists():
+            lines.append("keep the existing certificate in /etc/synwave/tls/ (same fingerprint for the screens)")
         else:
             lines.append(f"make a self-signed certificate for {o.public_host} in /etc/synwave/tls/")
         lines.append(f"server: 127.0.0.1:{SERVER_PORT}; Studio: https://{o.public_host}:{o.https_port} (listening on {o.https_bind})")
         lines.append("start synwave-server" if o.start or o.https else "start nothing")
         lines.append("enable synwave-web (HTTPS)" if o.https else "HTTPS stays off")
+        if self.installed() and any(p["component"] == "server" and not p["keep"] for p in packages):
+            lines.append(f"copy the state of the server, without its history, to /{STATE_COPY}")
         lines.append("signing in is needed to read any data; updates stay off; firewall untouched")
         return lines
 
@@ -469,17 +525,51 @@ class Installer:
     # ---------------------------------------------------------------- journal
     def remember_state(self, known: dict) -> None:
         """What an upgrade is about to change, on disk before the first change."""
-        files = {}
-        for place in [place for _, place, _ in UNITS] + [AGENT]:
+        files: dict[str, object] = {}
+        kept = [place for _, place, _ in UNITS] + [AGENT, CERTIFICATE, KEY] + [f"etc/synwave/{name}" for name in SETTINGS]
+        for place in kept:
             path = self.at(place)
-            files[place] = base64.b64encode(path.read_bytes()).decode("ascii") if path.is_file() else None
+            if path.is_symlink():
+                files[place] = {"link": os.readlink(path)}
+            else:
+                files[place] = base64.b64encode(path.read_bytes()).decode("ascii") if path.is_file() else None
         running = [unit for unit in ("synwave-server.service", "synwave-web.service")
                    if self.live and run(["systemctl", "is-active", "--quiet", unit]).returncode == 0]
         state = {"installed": known, "files": files, "node": self.node_link(), "running": running}
         self.write(self.at(JOURNAL), json.dumps(state).encode(), 0o600)
 
-    def restore_state(self) -> bool:
-        """Puts back what the journal remembers; False when there is no journal."""
+    def copy_state(self) -> bool:
+        """A copy of the state of the server, taken before its new version starts; False when there is none yet."""
+        source = self.at(STATE)
+        if not source.is_dir():
+            if self.at(STATE).parent.is_symlink() and not self.at(STATE).parent.exists():
+                raise Refused(f"/{STATE} is behind a link that leads nowhere: the copy would be empty")
+            return False
+        files = state_files(source)
+        target = self.at(STATE_COPY)
+        next_target = target.with_name(target.name + ".new")
+        shutil.rmtree(next_target, ignore_errors=True)
+        next_target.mkdir(parents=True, mode=0o700)
+        for name, path in files.items():
+            self.write(next_target / name, path.read_bytes(), 0o600)
+        shutil.rmtree(target, ignore_errors=True)
+        next_target.rename(target)
+        return True
+
+    def restore_copy(self) -> None:
+        """Puts the copied files back with the owner the server had; files made since stay."""
+        data = self.at(STATE).resolve()
+        folder_owner = data.stat()
+        for name, path in state_files(self.at(STATE_COPY)).items():
+            target = data / name
+            owner = target.stat() if target.is_file() else folder_owner
+            self.write(target, path.read_bytes(), 0o600)
+            if self.live:
+                os.chown(target, owner.st_uid, owner.st_gid)
+
+    def restore_state(self, with_data: bool = False) -> bool:
+        """Puts back what the journal remembers; False when there is no journal. The copy of the state is only put back
+        by the run that took it: later the server may have written what must not be lost."""
         try:
             state = json.loads(self.at(JOURNAL).read_text(encoding="utf-8"))
         except FileNotFoundError:
@@ -493,10 +583,16 @@ class Installer:
         for place, data in state["files"].items():
             if data is None:
                 self.at(place).unlink(missing_ok=True)
+            elif isinstance(data, dict):
+                self.at(place).unlink(missing_ok=True)
+                os.symlink(data["link"], self.at(place))
             else:
-                self.write(self.at(place), base64.b64decode(data), 0o644)
+                self.write(self.at(place), base64.b64decode(data), 0o600 if place == KEY else 0o644)
         self.write(self.at(INSTALLED), json.dumps(state["installed"]).encode(), 0o644)
         self.command(["systemctl", "daemon-reload"])
+        if with_data and state.get("data"):
+            self.command(["systemctl", "stop", "synwave-server.service"])
+            self.restore_copy()
         for unit in ("synwave-server.service", "synwave-web.service"):
             if unit in state["running"]:
                 self.restart(unit)
@@ -521,7 +617,7 @@ class Installer:
     def certificate(self) -> None:
         o = self.options
         folder = self.at("etc/synwave/tls")
-        certificate, key = folder / "server.crt", folder / "server.key"
+        certificate, key = self.at(CERTIFICATE), self.at(KEY)
         if o.tls_cert:
             self.write(certificate, Path(o.tls_cert).read_bytes(), 0o644)
             self.write(key, Path(o.tls_key).read_bytes(), 0o600)
@@ -532,15 +628,19 @@ class Installer:
                 kind = "IP"
             except ValueError:
                 kind = "DNS"
+            # Made beside and then named: a cut run leaves no half file to be taken for the certificate.
+            new_certificate, new_key = folder / "server.crt.new", folder / "server.key.new"
             done = run(["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-days", "825",
                         "-subj", f"/CN={o.public_host[:64]}", "-addext", f"subjectAltName={kind}:{o.public_host}",
                         # For this server only: it cannot sign other certificates, even once a browser is told to trust it.
                         "-addext", "basicConstraints=critical,CA:FALSE", "-addext", "extendedKeyUsage=serverAuth",
-                        "-keyout", str(key), "-out", str(certificate)])
+                        "-keyout", str(new_key), "-out", str(new_certificate)])
             if done.returncode != 0:
                 raise Refused("openssl could not make the certificate: " + done.stderr.decode(errors="replace").strip())
-            os.chmod(key, 0o600)
-            os.chmod(certificate, 0o644)
+            os.chmod(new_key, 0o600)
+            os.chmod(new_certificate, 0o644)
+            os.replace(new_key, key)
+            os.replace(new_certificate, certificate)
 
     def first_administrator(self) -> None:
         """A random token made here, only on the first install; the server gets its digest and root keeps the token."""
@@ -563,24 +663,44 @@ class Installer:
         if self.new_node:
             self.unpack_node()
         fresh = [(package, self.unpack(package)) for package in packages if not package["keep"]]
-        self.certificate()
+        before = self.fingerprint()
         upgrade = bool(known)
         previous_node = self.node_link()
         if upgrade:
             self.remember_state(known)
         try:
+            self.certificate()
+            if upgrade and any(package["component"] == "server" for package, _ in fresh):
+                self.keep_state()
             self.activate(packages, fresh, dict(known))
         except BaseException as error:
             if upgrade:
-                self.restore_state()
+                self.restore_state(with_data=True)
                 raise Refused(f"{error}; the previous installation is back") from error
             raise
         self.at(JOURNAL).unlink(missing_ok=True)
+        if before and self.fingerprint() != before:
+            print("[synwave] the certificate changed: every screen has to be paired again")
         if self.new_node:
             keep = {self.new_node, previous_node}
             for folder in self.at("opt/synwave").glob("node-v*"):
                 if folder.name not in keep:
                     shutil.rmtree(folder, ignore_errors=True)
+
+    def fingerprint(self) -> list[str] | None:
+        try:
+            return fingerprint_lines(certificate_der(self.at(CERTIFICATE).read_bytes()))
+        except (OSError, Refused):
+            return None
+
+    def keep_state(self) -> None:
+        """Stops the server when this run starts it again, so that the files do not change while they are copied."""
+        journal = json.loads(self.at(JOURNAL).read_text(encoding="utf-8"))
+        if (self.options.start or self.options.https) and "synwave-server.service" in journal["running"]:
+            self.command(["systemctl", "stop", "synwave-server.service"])
+        if self.copy_state():
+            journal["data"] = True
+            self.write(self.at(JOURNAL), json.dumps(journal).encode(), 0o600)
 
     def activate(self, packages: list[dict], fresh: list[tuple[dict, str]], known: dict) -> None:
         """The changes a running machine sees: the links, the units and the services."""
@@ -700,6 +820,8 @@ def main(arguments: list[str] | None = None) -> int:
                     raise Refused("--apply needs root")
                 installer.restore_state()
                 print("[synwave] the previous installation is back after a cut run")
+                if installer.at(STATE_COPY).is_dir():
+                    print(f"[synwave] the state was not touched; its copy from before an upgrade is in /{STATE_COPY}")
         packages = installer.check()
         for line in installer.plan(packages):
             print(f"[synwave] {line}")
@@ -709,6 +831,11 @@ def main(arguments: list[str] | None = None) -> int:
         if installer.live and os.geteuid() != 0:
             raise Refused("--apply needs root")
         installer.apply(packages)
+        shown = installer.fingerprint()
+        if shown:
+            print("[synwave] certificate fingerprint (SHA-256), to compare when a screen is paired:")
+            for line in shown:
+                print(f"[synwave]   {line}")
     except (Refused, OSError) as error:
         print(f"[synwave] ERROR: {error}", file=sys.stderr)
         return 1

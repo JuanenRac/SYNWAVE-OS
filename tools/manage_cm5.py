@@ -7,6 +7,7 @@
 """Verifies signed packages, goes back to the previous version and uninstalls what install_cm5.py put on a machine.
 
     python3 tools/manage_cm5.py verify --packages <folder> --public-key <64 hex digits>     # no root, changes nothing
+    python3 tools/manage_cm5.py fingerprint                                                 # no root, changes nothing
     sudo python3 tools/manage_cm5.py rollback [--component server|studio] --apply
     sudo python3 tools/manage_cm5.py uninstall [--purge] --apply
 
@@ -20,6 +21,7 @@ import argparse
 import json
 import os
 import shutil
+import ssl
 import sys
 from pathlib import Path
 
@@ -50,6 +52,41 @@ def verify(folder: Path, public_key: str) -> list[str]:
     for component in REQUIRED:
         package = install_cm5.read_package(folder, component, public_key)
         lines.append(f"{package['name']}: checksum, signature and content are right")
+    return lines
+
+
+def served_certificate(host: str, port: int) -> bytes | None:
+    """What synwave-web presents on this computer; None when nothing answers."""
+    try:
+        return install_cm5.certificate_der(ssl.get_server_certificate((host, port), timeout=3).encode("ascii"))
+    except OSError:
+        return None
+
+
+def fingerprint(installer: Installer) -> list[str]:
+    certificate = installer.at(install_cm5.CERTIFICATE)
+    if not certificate.is_file():
+        raise Refused(f"there is no certificate in /{install_cm5.CERTIFICATE}: is SYNWAVE installed?")
+    der = install_cm5.certificate_der(certificate.read_bytes())
+    host = installer.web_setting("SYNWAVE_WEB_HOST") or "127.0.0.1"
+    port_text = installer.web_setting("SYNWAVE_WEB_PORT") or ""
+    port = int(port_text) if port_text.isdecimal() else install_cm5.HTTPS_PORT
+    note = "read from the certificate file"
+    if installer.live:
+        served = served_certificate("127.0.0.1" if host == "0.0.0.0" else host, port)
+        if served is None:
+            note += "; synwave-web does not answer now"
+        elif served != der:
+            raise Refused("synwave-web presents another certificate than the file holds: "
+                          "sudo systemctl restart synwave-web, then ask again")
+        else:
+            note = "the one synwave-web presents now"
+    lines = [f"certificate fingerprint (SHA-256), {note}:"]
+    lines += [f"  {line}" for line in install_cm5.fingerprint_lines(der)]
+    if host.startswith("127."):
+        lines.append("HTTPS listens on this computer only: a screen on the network needs --https-bind (see docs/INSTALL.md)")
+    else:
+        lines.append(f"address for the screen: https://<address of this machine>:{port}")
     return lines
 
 
@@ -84,6 +121,8 @@ def rollback(installer: Installer, component: str | None, apply: bool) -> list[s
             installer.restart("synwave-server.service")
             raise Refused("the previous server does not answer: the current one stays")
     installer.write(installer.at(INSTALLED), json.dumps(known).encode(), 0o644)
+    if "server" in steps and installer.at(install_cm5.STATE_COPY).is_dir():
+        lines.append(f"the state was not changed; its copy from before an upgrade is in /{install_cm5.STATE_COPY}")
     return lines
 
 
@@ -140,6 +179,8 @@ def main(arguments: list[str] | None = None) -> int:
     check = actions.add_parser("verify", help="check signed packages; changes nothing")
     check.add_argument("--packages", required=True)
     check.add_argument("--public-key", required=True)
+    show = actions.add_parser("fingerprint", help="show the SHA-256 of the certificate a screen is paired with")
+    show.add_argument("--root", default="/", help="read this folder instead of the system")
     back = actions.add_parser("rollback", help="go back to the previous version")
     back.add_argument("--component", choices=sorted(REQUIRED))
     remove = actions.add_parser("uninstall", help="remove what the installer put on the machine")
@@ -151,6 +192,8 @@ def main(arguments: list[str] | None = None) -> int:
     try:
         if o.action == "verify":
             lines = verify(Path(o.packages), o.public_key)
+        elif o.action == "fingerprint":
+            lines = fingerprint(machine(o.root))
         elif o.action == "rollback":
             lines = rollback(machine(o.root), o.component, o.apply)
         else:
@@ -160,7 +203,7 @@ def main(arguments: list[str] | None = None) -> int:
         return 1
     for line in lines:
         print(f"[synwave] {line}")
-    if o.action != "verify":
+    if o.action in ("rollback", "uninstall"):
         print("[synwave] done" if o.apply else "[synwave] plan only: nothing was changed (--apply does it)")
     return 0
 

@@ -28,6 +28,8 @@ sudo python3 tools/install_cm5.py --packages <folder> --public-host <name> --pub
 - Signing in is needed to read any data: the server answers only `/api/health` and `/api/info` (name, version, state of the service) without a token.
 - Updates stay switched off.
 
+The certificate is made once and then kept, so that a screen paired with its fingerprint keeps working; `manage_cm5.py fingerprint` shows it. An upgrade copies the state of the server before the new version starts.
+
 `tools/synwave_web.mjs` (unit `synwave-web.service`, settings `config/web.env`) serves the built Studio over HTTPS and passes `/api` and `/ws` to the server. The proxy drops what a client sends about its address and sets `X-Forwarded-For` itself. The server believes it only with `SYNWAVE_TRUST_PROXY=1`, so that failed sign-ins are counted for each client. The installer has not been run on a real machine.
 
 ## Installation rehearsal
