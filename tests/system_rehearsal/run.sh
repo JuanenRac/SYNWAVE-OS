@@ -98,7 +98,7 @@ is "$(user_of synwave-server)" synwave-server "user after a second installer run
 system users off --apply
 active
 signed_in
-[ "$(user_of synwave-server)" != synwave-server ] || die "the server still has its fixed user"
+is "$(sh_on 'grep -c ^synwave /etc/passwd || true')" 0 "users after switching them off"
 on test -L /var/lib/synwave || die "the state did not go back to the dynamic user"
 system users on --apply
 active
@@ -184,4 +184,5 @@ for path in /opt/synwave /etc/synwave /var/lib/synwave /etc/wireguard/wg-synwave
 done
 is "$(sh_on 'nft list ruleset | grep -c synwave || true')" 0 "rules left"
 is "$(sh_on 'find /etc/systemd/system -name "*synwave*" | wc -l')" 0 "units left"
+is "$(sh_on 'grep -c ^synwave /etc/passwd || true')" 0 "users left"
 echo "REHEARSAL=PASS (system settings)"

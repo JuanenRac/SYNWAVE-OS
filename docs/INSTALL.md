@@ -140,7 +140,7 @@ sudo python3 SYNWAVE-OS/tools/system_cm5.py users on --apply
 sudo python3 SYNWAVE-OS/tools/system_cm5.py users off --apply
 ```
 
-Creates `synwave-server` and `synwave-web` (no password, no shell), moves the state to `/var/lib/synwave` for the server alone and restarts the running services. When the server does not answer, the previous users come back by themselves.
+Creates `synwave-server` and `synwave-web` (no password, no shell), moves the state to `/var/lib/synwave` for the server alone and restarts the running services. When the server does not answer, the previous users come back by themselves. `off` removes the two users again.
 
 ### Firewall
 
@@ -185,4 +185,4 @@ python3 SYNWAVE-OS/tools/manage_cm5.py uninstall
 sudo python3 SYNWAVE-OS/tools/manage_cm5.py uninstall --apply
 ```
 
-Optional settings that are on (firewall, VPN, time sources, fixed users) are switched off. Programs, the own Node.js and the units go; settings, certificate, users and state stay for a later install. `--purge` removes those too. Other software of the machine, its own firewall rules and the system's Node.js are not touched. The users `synwave-server` and `synwave-web`, when they were made, stay.
+Optional settings that are on (firewall, VPN, time sources, fixed users) are switched off. Programs, the own Node.js and the units go; settings, certificate, users and state stay for a later install. `--purge` removes those too. Other software of the machine, its own firewall rules and the system's Node.js are not touched. The users `synwave-server` and `synwave-web`, when they were made, are removed with `--purge`.

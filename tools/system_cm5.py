@@ -167,7 +167,7 @@ def users_off(installer: Installer, apply: bool, units: list[str] | None = None)
         raise Refused("the services have no fixed users")
     lines = [f"remove /{drop_in(unit)}" for unit in present]
     lines.append("restart the services that are running: systemd gives the state back to its dynamic user")
-    lines.append("the users synwave-server and synwave-web stay on the machine (sudo userdel removes them)")
+    lines.append("remove the users synwave-server and synwave-web")
     if not apply:
         return lines
     need_root(installer)
@@ -180,8 +180,17 @@ def users_off(installer: Installer, apply: bool, units: list[str] | None = None)
         # The folder of the web unit holds nothing else.
         if not any(path.parent.iterdir()):
             path.parent.rmdir()
+    installer.command(["systemctl", "daemon-reload"])
+    # A user of that name left behind would be taken as the dynamic one.
+    remove_users(installer)
     start_again(installer, units)
     return lines
+
+
+def remove_users(installer: Installer) -> None:
+    for _, user, _ in USERS:
+        if not installer.live or quiet(installer, ["id", "-u", user]):
+            installer.command(["userdel", user])
 
 
 # -------------------------------------------------------------------- firewall
@@ -566,6 +575,10 @@ def remove_all(installer: Installer, purge: bool, apply: bool) -> list[str]:
                 path.unlink()
                 if not any(path.parent.iterdir()):
                     path.parent.rmdir()
+    if purge and lines and any(line.endswith("user.conf") for line in lines):
+        lines.append("remove the users synwave-server and synwave-web")
+        if apply:
+            remove_users(installer)
     return lines
 
 
