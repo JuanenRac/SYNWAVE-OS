@@ -63,7 +63,9 @@ DATA_DIR = "/var/lib/synwave/data"
 NODE = "/usr/bin/node"
 # The Node.js of SYNWAVE alone, unpacked from an official archive (--node-archive).
 OWN_NODE = "/opt/synwave/node/bin/node"
-NODE_FOLDER = re.compile(r"(node-v([0-9]{1,3})\.[0-9]{1,4}\.[0-9]{1,4})-linux-(?:arm64|x64)")
+NODE_FOLDER = re.compile(r"(node-v([0-9]{1,3})\.([0-9]{1,4})\.[0-9]{1,4})-linux-(?:arm64|x64)")
+# The oldest Node.js SYNWAVE-SERVER runs on (its database is the SQLite that Node.js carries).
+NODE_OLDEST = (22, 13)
 NODE_UNPACKED_MAX = 600 * 1024 * 1024
 JOURNAL = "var/lib/synwave-update/install-journal.json"
 INSTALLED = "var/lib/synwave-update/installed.json"
@@ -204,8 +206,8 @@ def node_archive(path: Path, digest: str) -> str:
     if found.hexdigest() != digest:
         raise Refused(f"{path.name} does not match --node-sha256")
     match = NODE_FOLDER.fullmatch(re.sub(r"\.tar\.(?:xz|gz)$", "", path.name))
-    if match is None or int(match.group(2)) < 22:
-        raise Refused("--node-archive must be an official node-vX.Y.Z-linux-arm64.tar.xz of Node.js 22 or newer")
+    if match is None or (int(match.group(2)), int(match.group(3))) < NODE_OLDEST:
+        raise Refused("--node-archive must be an official node-vX.Y.Z-linux-arm64.tar.xz of Node.js 22.13 or newer")
     return match.group(1)
 
 
@@ -339,9 +341,9 @@ class Installer:
             node = run([program, "--version"]) if Path(program).is_file() else None
         except OSError:
             node = None
-        match = re.match(rb"v(\d+)\.", node.stdout) if node and node.returncode == 0 else None
-        if match is None or int(match.group(1)) < 22:
-            raise Refused(f"Node.js 22 or newer is needed at {program} (--node or --node-archive gives another one)")
+        match = re.match(rb"v(\d+)\.(\d+)\.", node.stdout) if node and node.returncode == 0 else None
+        if match is None or (int(match.group(1)), int(match.group(2))) < NODE_OLDEST:
+            raise Refused(f"Node.js 22.13 or newer is needed at {program} (--node or --node-archive gives another one)")
 
     def check_machine(self) -> None:
         tools = ["openssl", "systemctl"]
@@ -802,7 +804,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--tls-cert", help="certificate to use instead of a self-signed one")
     p.add_argument("--tls-key", help="its private key")
     node = p.add_mutually_exclusive_group()
-    node.add_argument("--node", help=f"node program (22 or newer) the services use, with npm beside it; default: the installed one, else {NODE}")
+    node.add_argument("--node", help=f"node program (22.13 or newer) the services use, with npm beside it; default: the installed one, else {NODE}")
     node.add_argument("--node-archive", help="official node-vX.Y.Z-linux-arm64.tar.xz to unpack into /opt/synwave, for SYNWAVE alone")
     p.add_argument("--node-sha256", help="its SHA-256, from SHASUMS256.txt of the same Node.js release")
     p.add_argument("--downgrade", action="store_true", help="allow an older version than the installed one")

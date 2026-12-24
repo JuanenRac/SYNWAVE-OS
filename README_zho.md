@@ -67,7 +67,7 @@ SYNWAVE-SERVER 更新代理的单元和设置（`systemd/synwave-update.service`
 
 ### 在计算模块上安装
 
-`tools/install_cm5.py` 在一台可同时运行其他软件的 Linux arm64 机器上安装 SYNWAVE-SERVER 和 SYNWAVE-STUDIO 的签名软件包。需要附带 npm 的 Node.js 22 或更高版本，以及 openssl、Python 3 和 systemd。默认使用 `/usr/bin/node`。如果系统的 Node.js 较旧且被其他软件使用，请将 arm64 版 Node.js 22 解压到单独的文件夹（例如 `/opt/node22`），并加上 `--node /opt/node22/bin/node`：安装的单元指向该程序，系统自带的版本不受改动，不带此选项的升级也会保留它。
+`tools/install_cm5.py` 在一台可同时运行其他软件的 Linux arm64 机器上安装 SYNWAVE-SERVER 和 SYNWAVE-STUDIO 的签名软件包。需要附带 npm 的 Node.js 22.13 或更高版本，以及 openssl、Python 3 和 systemd。默认使用 `/usr/bin/node`。如果系统的 Node.js 较旧且被其他软件使用，请将 arm64 版 Node.js 22 解压到单独的文件夹（例如 `/opt/node22`），并加上 `--node /opt/node22/bin/node`：安装的单元指向该程序，系统自带的版本不受改动，不带此选项的升级也会保留它。
 
 ```bash
 python3 tools/install_cm5.py --packages <folder> --public-host <name> --public-key <64 hex digits>          # plan only
@@ -88,6 +88,8 @@ sudo python3 tools/install_cm5.py --packages <folder> --public-host <name> --pub
 ## 🔧 当前内容
 
 包含服务器的服务单元及其配置、更新代理的单元（默认关闭）、计算模块安装程序以及用于 Studio 的小型 HTTPS 服务器，并附测试。以上均未在真实机器上试过。安装程序可以校验软件包、回退到上一版本、卸载并使用自带的 Node.js；其步骤在 GitHub Actions 中演练，但那并非真实机器。
+
+另外还包含一个通过 PCIe 访问信号 FPGA 的 Linux 驱动（`tools/kernel/`，没有任何用于预备发射或解除静音的调用），以及一个加载已签名 FPGA 映像的工具（`tools/fpga_load.py`，未给出 `--apply` 时只打印计划）。驱动仅在虚拟机中针对模拟（仿真）的 FPGA 试过，并为 arm64 编译；仓库中的寄存器值是虚构的示例。未在计算模块或 FPGA 上试过任何内容。
 
 ## 📊 项目状态
 

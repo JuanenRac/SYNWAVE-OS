@@ -67,7 +67,7 @@ Le unità e le impostazioni dell'agente di aggiornamento di SYNWAVE-SERVER (`sys
 
 ### Installazione su un modulo di calcolo
 
-`tools/install_cm5.py` installa i pacchetti firmati di SYNWAVE-SERVER e SYNWAVE-STUDIO su una macchina Linux arm64 che può eseguire anche altro software. Servono Node.js 22 o successivo con npm accanto, openssl, Python 3 e systemd. Il predefinito è `/usr/bin/node`. Se il Node.js di sistema è più vecchio ed è usato da altro software, estrai Node.js 22 per arm64 in una cartella propria (per esempio `/opt/node22`) e aggiungi `--node /opt/node22/bin/node`: le unità installate indicano quel programma, quello di sistema non viene modificato e un aggiornamento senza l'opzione lo mantiene.
+`tools/install_cm5.py` installa i pacchetti firmati di SYNWAVE-SERVER e SYNWAVE-STUDIO su una macchina Linux arm64 che può eseguire anche altro software. Servono Node.js 22.13 o successivo con npm accanto, openssl, Python 3 e systemd. Il predefinito è `/usr/bin/node`. Se il Node.js di sistema è più vecchio ed è usato da altro software, estrai Node.js 22 per arm64 in una cartella propria (per esempio `/opt/node22`) e aggiungi `--node /opt/node22/bin/node`: le unità installate indicano quel programma, quello di sistema non viene modificato e un aggiornamento senza l'opzione lo mantiene.
 
 ```bash
 python3 tools/install_cm5.py --packages <folder> --public-host <name> --public-key <64 hex digits>          # plan only
@@ -88,6 +88,8 @@ sudo python3 tools/install_cm5.py --packages <folder> --public-host <name> --pub
 ## 🔧 Cosa c'è oggi
 
 Un'unità di servizio per il server con la sua configurazione, le unità dell'agente di aggiornamento (disattivato per impostazione predefinita), un programma di installazione per un modulo di calcolo e un piccolo server HTTPS per Studio, con test. Nulla è stato provato su una macchina reale. L'installatore può verificare i pacchetti, tornare alla versione precedente, disinstallare e usare un proprio Node.js, e i suoi passaggi sono provati in GitHub Actions, che non è una macchina reale.
+
+Contiene anche un driver Linux per l'FPGA di segnale via PCIe (`tools/kernel/`, senza alcuna chiamata che armi o tolga il silenziamento) e uno strumento che carica un'immagine FPGA firmata e senza `--apply` stampa soltanto un piano (`tools/fpga_load.py`). Il driver è provato solo contro un'FPGA simulata (emulata) in una macchina virtuale e compilato per arm64; i valori dei registri nel repository sono esempi inventati. Nulla è stato provato su un modulo di calcolo o su un'FPGA.
 
 ## 📊 Stato del progetto
 

@@ -67,7 +67,7 @@ Die Units und Einstellungen des Update-Agenten von SYNWAVE-SERVER (`systemd/synw
 
 ### Installation auf einem Rechenmodul
 
-`tools/install_cm5.py` installiert signierte Pakete von SYNWAVE-SERVER und SYNWAVE-STUDIO auf einem Linux-arm64-Rechner, auf dem auch andere Software laufen kann. Benötigt werden Node.js 22 oder neuer mit npm daneben, openssl, Python 3 und systemd. Standard ist `/usr/bin/node`. Ist das Node.js des Systems älter und wird von anderer Software genutzt, Node.js 22 für arm64 in einen eigenen Ordner entpacken (zum Beispiel `/opt/node22`) und `--node /opt/node22/bin/node` angeben: die installierten Units nennen dieses Programm, das des Systems bleibt unverändert, und ein Upgrade ohne die Option behält es bei.
+`tools/install_cm5.py` installiert signierte Pakete von SYNWAVE-SERVER und SYNWAVE-STUDIO auf einem Linux-arm64-Rechner, auf dem auch andere Software laufen kann. Benötigt werden Node.js 22.13 oder neuer mit npm daneben, openssl, Python 3 und systemd. Standard ist `/usr/bin/node`. Ist das Node.js des Systems älter und wird von anderer Software genutzt, Node.js 22 für arm64 in einen eigenen Ordner entpacken (zum Beispiel `/opt/node22`) und `--node /opt/node22/bin/node` angeben: die installierten Units nennen dieses Programm, das des Systems bleibt unverändert, und ein Upgrade ohne die Option behält es bei.
 
 ```bash
 python3 tools/install_cm5.py --packages <folder> --public-host <name> --public-key <64 hex digits>          # plan only
@@ -88,6 +88,8 @@ sudo python3 tools/install_cm5.py --packages <folder> --public-host <name> --pub
 ## 🔧 Was heute vorhanden ist
 
 Eine Service-Unit für den Server samt Konfiguration, die Units des Update-Agenten (standardmäßig aus), ein Installer für ein Rechenmodul und ein kleiner HTTPS-Server für Studio, mit Tests. Nichts davon wurde auf einer echten Maschine erprobt. Das Installationsprogramm kann Pakete prüfen, zur vorherigen Version zurückkehren, deinstallieren und ein eigenes Node.js verwenden; seine Schritte werden in GitHub Actions geprobt, was keine echte Maschine ist.
+
+Hinzu kommen ein Linux-Treiber für das Signal-FPGA über PCIe (`tools/kernel/`, ohne einen Aufruf, der scharfschaltet oder die Stummschaltung aufhebt) und ein Werkzeug, das ein signiertes FPGA-Image lädt und ohne `--apply` nur einen Plan ausgibt (`tools/fpga_load.py`). Der Treiber wird nur gegen ein simuliertes (emuliertes) FPGA in einer virtuellen Maschine erprobt und für arm64 übersetzt; die Registerwerte im Repository sind erfundene Beispiele. Auf einem Rechenmodul oder einem FPGA wurde nichts erprobt.
 
 ## 📊 Projektstatus
 
