@@ -45,7 +45,7 @@ GPL-3.0-or-later - see LICENSE
 | 技术栈 | Linux, systemd, Python |
 | 目标环境 | 计算模块 |
 | 许可证 | GPL-3.0-or-later |
-| 测试 | 57 (`unittest`) |
+| 测试 | 80 (`unittest`) |
 
 ## 📡 项目简介
 

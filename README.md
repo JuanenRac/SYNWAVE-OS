@@ -45,7 +45,7 @@ GPL-3.0-or-later - see LICENSE
 | Stack | Linux, systemd, Python |
 | Target | Compute module |
 | License | GPL-3.0-or-later |
-| Tests | 57 (`unittest`) |
+| Tests | 80 (`unittest`) |
 
 ## 📡 What it is
 

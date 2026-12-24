@@ -45,7 +45,7 @@ GPL-3.0-or-later - see LICENSE
 | Tecnologie | Linux, systemd, Python |
 | Destinazione | Modulo di calcolo |
 | Licenza | GPL-3.0-or-later |
-| Test | 57 (`unittest`) |
+| Test | 80 (`unittest`) |
 
 ## 📡 Che cos'è
 
