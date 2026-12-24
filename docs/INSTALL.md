@@ -54,6 +54,14 @@ sudo python3 "$d/tools/update_cm5.py" --rollback --apply   # back to the version
 python3 "$d/tools/update_cm5.py" --check                   # only check, changes nothing
 ```
 
+## When something does not work: one report
+
+```bash
+d=$(mktemp -d) && git clone -q --depth 1 https://github.com/JuanenRac/SYNWAVE-OS.git "$d" && sudo python3 "$d/tools/diagnose_cm5.py"
+```
+
+It only reads and prints: the machine (disk, memory, temperature, addresses), the installed versions, the services and who listens on their ports, the checks of `--check`, the state of the DAB+ stations (no stream address) and the last warnings of the services. No password, token or key is printed, and whatever looks like one in a journal line becomes `***`; read it once before you send it.
+
 ## DAB+ chain
 
 The same command then installs, each part from the latest release of its repository:

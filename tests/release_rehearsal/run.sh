@@ -30,6 +30,7 @@ while read -r name server studio os; do
 done <<'OLDER'
 first v0.0.3 v0.0.3 v0.0.2
 later v0.0.4 v0.0.3 v0.0.3
+last v0.0.6 v0.0.5 v0.0.3
 OLDER
 clone SYNWAVE-SERVER main "$work/sign"
 cp "$work/sign/tools/sign_package.mjs" "$work/older/"
@@ -37,7 +38,7 @@ cp "$work/sign/tools/sign_package.mjs" "$work/older/"
 clone NEXUSWAVE-SERVER main "$work/older/nexuswave"
 
 docker build --tag cm5-standin "$repo/tests/cm5_rehearsal"
-for case in "clean" "both" "upgrade first" "upgrade later"; do
+for case in "clean" "both" "upgrade first" "upgrade later" "upgrade last dab"; do
   echo "##### $case"
   docker run --detach --name cm5 --hostname cm5 --privileged --cgroupns=host \
     --volume /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run --tmpfs /run/lock \

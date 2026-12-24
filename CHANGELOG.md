@@ -4,6 +4,12 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- `tools/diagnose_cm5.py`: one read-only report of a machine to send when something does not work (services, ports, versions, checks, DAB+ stations, last warnings), with no password, token or key in it. `update_cm5.py` names it when its checks fail.
+- `update_cm5.py` records the version of the stations service it installed.
+- The release rehearsal also updates the previous releases with the DAB+ chain, goes back and updates again, and runs the report on the installed machine.
+
 ## [0.0.4] - The install command covers the whole DAB chain
 
 ### Added

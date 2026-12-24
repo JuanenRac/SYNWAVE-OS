@@ -62,6 +62,7 @@ CERTIFICATE = "/etc/synwave/tls/server.crt"
 SERVER_UNIT = "/etc/systemd/system/synwave-server.service"
 STATIONS_UNIT = "/etc/systemd/system/synwave-stations.service"
 STATIONS_URL = "http://127.0.0.1:8480"
+STATIONS_HOME = "/opt/synwave/dab"
 STATIONS_TOKEN = "/etc/synwave/stations-token"
 ENCODER_HOME = "/opt/synwave/encoder"
 ENCODER_PROGRAMS = ("synwave-encoderd", "synwave-aacenc")
@@ -271,6 +272,8 @@ def install_stations(work: Path, apply: bool) -> None:
     say(f"DAB+ stations service, SYNWAVE-MUX {version}")
     if subprocess.run(["sh", str(top / "tools" / "install_stations.sh")], check=False, stdin=subprocess.DEVNULL).returncode != 0:
         raise Stop("the stations service was not installed: see the lines above")
+    if Path(STATIONS_HOME).is_dir():  # what the diagnosis reports
+        (Path(STATIONS_HOME) / "VERSION").write_text(version + "\n", encoding="utf-8")
 
 
 def install_encoder(work: Path, apply: bool) -> None:
@@ -525,6 +528,8 @@ def main(arguments: list[str] | None = None) -> int:
         if not options.apply:
             return 1 if failed else 0
         good = check_and_report() and not failed
+        if not good:
+            say(f"to send the state of this machine: sudo python3 {Path(__file__).resolve().parent / 'diagnose_cm5.py'}")
         if failed:
             say(f"not installed: {', '.join(failed)}")
         if Path("/etc/synwave/first-admin-token").is_file():
