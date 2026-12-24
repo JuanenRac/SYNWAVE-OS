@@ -45,7 +45,7 @@ GPL-3.0-or-later - see LICENSE
 | 技術構成 | Linux, systemd, Python |
 | 対象 | 演算モジュール |
 | ライセンス | GPL-3.0-or-later |
-| テスト | 80 (`unittest`) |
+| テスト | 91 (`unittest`) |
 
 ## 📡 これは何か
 

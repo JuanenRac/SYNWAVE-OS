@@ -45,7 +45,7 @@ GPL-3.0-or-later - see LICENSE
 | Technik | Linux, systemd, Python |
 | Ziel | Rechenmodul |
 | Lizenz | GPL-3.0-or-later |
-| Tests | 80 (`unittest`) |
+| Tests | 91 (`unittest`) |
 
 ## 📡 Worum es geht
 
