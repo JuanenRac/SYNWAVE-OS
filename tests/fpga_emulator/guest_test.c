@@ -214,7 +214,7 @@ static void test_identity(int fd)
 
 static void test_frames(int fd)
 {
-	uint8_t out[101], in[SWV_FRAME_MAX];
+	uint8_t out[101], in[SWV_FRAME_MAX + 4] = { 0 };
 	struct pollfd p = { .fd = fd, .events = POLLIN | POLLOUT };
 	struct timespec a, b;
 	unsigned int i;
