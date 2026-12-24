@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.0.4] - The install command covers the whole DAB chain
+
 ### Added
 
 - `tools/update_cm5.py` leaves the whole DAB+ chain ready: the streaming stations service of SYNWAVE-MUX (ffmpeg, ODR-AudioEnc, ODR-PadEnc, alsa-utils) with the server pointed at it, the encoder programs of SYNWAVE-ENCODER and the SYNWAVE-TOOLS programs (command `synwave-tools`), each from its latest release; it also installs NumPy for the RF analyzer, checks every part and says what could not be installed. `--no-dab` leaves the chain out. No radio output.
