@@ -148,11 +148,14 @@ def uninstall(installer: Installer, purge: bool, apply: bool) -> list[str]:
     folders = [name for name in PROGRAMS + (DATA if purge else ()) if os.path.lexists(installer.at(name))]
     if not units and not folders:
         raise Refused("SYNWAVE is not installed here")
+    users = purge and system_cm5.fixed_users(installer)
     lines = system_cm5.remove_all(installer, purge, False)
     lines += [f"stop and disable {name}" for name in SERVICES]
     lines += [f"remove /{place}" for place in units] + [f"remove /{name}" for name in folders]
     if not purge:
         lines.append("keep /etc/synwave (settings, certificate, users file) and /var/lib/synwave (state); --purge removes them")
+    if users:
+        lines.append("remove the users synwave-server and synwave-web")
     if not apply:
         return lines
     need_root(installer)
@@ -167,6 +170,9 @@ def uninstall(installer: Installer, purge: bool, apply: bool) -> list[str]:
     if drop_ins.is_dir() and not any(drop_ins.iterdir()):
         drop_ins.rmdir()
     installer.command(["systemctl", "daemon-reload"])
+    # Only now: a user with a running process cannot be removed.
+    if users:
+        system_cm5.remove_users(installer)
     for name in folders:
         path = installer.at(name)
         if path.is_symlink():

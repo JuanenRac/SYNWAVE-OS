@@ -575,10 +575,6 @@ def remove_all(installer: Installer, purge: bool, apply: bool) -> list[str]:
                 path.unlink()
                 if not any(path.parent.iterdir()):
                     path.parent.rmdir()
-    if purge and lines and any(line.endswith("user.conf") for line in lines):
-        lines.append("remove the users synwave-server and synwave-web")
-        if apply:
-            remove_users(installer)
     return lines
 
 

@@ -182,8 +182,12 @@ class SystemTest(unittest.TestCase):
         self.assertEqual(self.system("vpn", "on", "--endpoint", "radio.example", "--apply")[0], 0)
         self.assertEqual(self.system("firewall", "try", "--allow-from", "192.0.2.0/24", "--apply")[0], 0)
         self.assertEqual(self.system("firewall", "confirm", "--apply")[0], 0)
-        with contextlib.redirect_stdout(io.StringIO()):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
             self.assertEqual(manage_cm5.main(["uninstall", "--purge", "--apply", "--root", str(self.root)]), 0)
+        said = out.getvalue()
+        # A user with a running process cannot be removed: the services are stopped first.
+        self.assertLess(said.index("disable --now synwave-server.service"), said.index("userdel synwave-server"))
         self.assertEqual([name for name in self.tree() if "synwave" in name.lower()], [])
 
 
