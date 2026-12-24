@@ -39,6 +39,23 @@ SYNWAVE-SERVER and SYNWAVE-STUDIO on a Raspberry Pi CM5 with Debian trixie (arm6
 | Opening port 8471 in your own firewall, if you have one | yes; the installer does not touch it |
 | `system_cm5.py ... --apply` (the optional settings below) | yes |
 
+## One command
+
+On the machine (needs `git`, `python3`, `openssl` and the network). It installs, or updates what is installed, with the latest published releases; on a first installation it brings its own Node.js 22 and leaves the one of the system alone.
+
+```bash
+d=$(mktemp -d) && git clone -q --depth 1 https://github.com/JuanenRac/SYNWAVE-OS.git "$d" && sudo python3 "$d/tools/update_cm5.py" --lan --apply
+```
+
+Without `--apply` it only prints the plan. `--lan` opens Studio (port 8471) to the network; leave it out to keep what is installed, or this computer only on a first installation. After the change it checks the services, the ports, HTTPS with the certificate of the machine and Studio, and ends with `CHECK=PASS` or `CHECK=FAIL`. The same command with other options:
+
+```bash
+sudo python3 "$d/tools/update_cm5.py" --rollback --apply   # back to the version before
+python3 "$d/tools/update_cm5.py" --check                   # only check, changes nothing
+```
+
+On a first installation read the token of the first administrator, create your user in Studio and delete the file (step 4 below). The sections below do the same by hand.
+
 ## Install
 
 1. On the machine, as your user:

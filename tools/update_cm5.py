@@ -1,0 +1,292 @@
+#!/usr/bin/env python3
+# =============================================================================
+# SYNWAVE - tools/update_cm5.py
+# Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+# GPL-3.0-or-later - see LICENSE
+# =============================================================================
+"""Installs or updates SYNWAVE with the latest published releases, checks the result and goes back.
+
+    sudo python3 tools/update_cm5.py --lan --apply         # install, or update what is installed
+    sudo python3 tools/update_cm5.py --rollback --apply    # back to the version before
+    python3 tools/update_cm5.py --check                    # only look at what is installed (changes nothing)
+
+Without --apply it downloads and prints the plan and changes nothing on the machine. It fetches SYNWAVE-SERVER,
+SYNWAVE-STUDIO and the installer (SYNWAVE-OS) from their latest releases, not from the main branch, and on a first
+installation the latest Node.js 22 (checked against its SHASUMS256.txt). The installer of that release does the work: it
+verifies the signature of each package with the key below and puts the previous installation back when the new one does
+not answer. After --apply the checks run by themselves. Nothing here can make the equipment transmit.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import platform
+import re
+import socket
+import ssl
+import subprocess
+import sys
+import tarfile
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+OWNER = "JuanenRac"
+# The public key of the SYNWAVE releases (docs/synwave-update-key.pem of SYNWAVE-SERVER, in hexadecimal).
+PUBLIC_KEY = "9f82f117a95f161e0aed3801250b510f038ca524f43d83624fc1273050c54bf0"
+NODE_BASE = "https://nodejs.org/dist/latest-v22.x"
+SERVER_PORT = 8470
+HTTPS_PORT = 8471
+INSTALLED = "/var/lib/synwave-update/installed.json"
+WEB_ENV = "/etc/synwave/web.env"
+CERTIFICATE = "/etc/synwave/tls/server.crt"
+SERVER_UNIT = "/etc/systemd/system/synwave-server.service"
+
+
+class Stop(Exception):
+    pass
+
+
+def say(text: str) -> None:
+    print(f"[synwave] {text}", flush=True)
+
+
+def fetch(url: str) -> bytes:
+    headers = {"User-Agent": "synwave-update"}
+    token = os.environ.get("GITHUB_TOKEN")
+    if token and url.startswith("https://api.github.com/"):
+        headers["Authorization"] = f"Bearer {token}"
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=120) as answer:
+            return answer.read()
+    except (urllib.error.URLError, OSError) as error:
+        raise Stop(f"cannot download {url}: {error}") from error
+
+
+def latest(repository: str) -> tuple[str, dict[str, str]]:
+    """(tag, {asset name: address}) of the latest release."""
+    data = json.loads(fetch(f"https://api.github.com/repos/{OWNER}/{repository}/releases/latest"))
+    tag = str(data["tag_name"])
+    if not re.fullmatch(r"v[0-9]+(\.[0-9]+){2,3}", tag):
+        raise Stop(f"{repository}: unexpected tag {tag!r}")
+    return tag, {asset["name"]: asset["browser_download_url"] for asset in data["assets"]}
+
+
+def download(url: str, target: Path) -> None:
+    part = target.with_name(target.name + ".part")
+    part.write_bytes(fetch(url))
+    part.replace(target)
+
+
+def get_packages(work: Path) -> Path:
+    """The signed server and Studio packages of the latest releases, alone in one folder."""
+    found = {}
+    for component in ("server", "studio"):
+        tag, assets = latest(f"SYNWAVE-{component.upper()}")
+        found[component] = (tag[1:], assets)
+    folder = work / f"packages-{found['server'][0]}-{found['studio'][0]}"
+    folder.mkdir(parents=True, exist_ok=True)
+    for component, (version, assets) in found.items():
+        name = f"synwave-{component}-{version}.tgz"
+        for wanted in (name, name + ".sha256", name + ".sig"):
+            if wanted not in assets:
+                raise Stop(f"the release {version} of SYNWAVE-{component.upper()} has no {wanted}")
+            download(assets[wanted], folder / wanted)
+        say(f"{component} {version} downloaded")
+    return folder
+
+
+def get_installer(work: Path) -> Path:
+    """The files of SYNWAVE-OS at its latest release."""
+    tag, _ = latest("SYNWAVE-OS")
+    folder = work / f"os-{tag[1:]}"
+    top = folder / f"SYNWAVE-OS-{tag[1:]}"
+    if not (top / "tools" / "install_cm5.py").is_file():
+        folder.mkdir(parents=True, exist_ok=True)
+        archive = folder / "source.tar.gz"
+        download(f"https://github.com/{OWNER}/SYNWAVE-OS/archive/refs/tags/{tag}.tar.gz", archive)
+        with tarfile.open(archive) as tar:
+            tar.extractall(folder, filter="data")
+    say(f"installer SYNWAVE-OS {tag[1:]}")
+    return top / "tools"
+
+
+def get_node(work: Path) -> tuple[Path, str]:
+    """The latest official Node.js 22 for this processor and its SHA-256."""
+    machine = {"aarch64": "arm64", "x86_64": "x64"}.get(platform.machine())
+    if machine is None:
+        raise Stop(f"no Node.js for {platform.machine()}")
+    sums = fetch(f"{NODE_BASE}/SHASUMS256.txt").decode("ascii")
+    match = re.search(rf"^([0-9a-f]{{64}})  (node-v22\.[0-9.]+-linux-{machine}\.tar\.xz)$", sums, flags=re.MULTILINE)
+    if match is None:
+        raise Stop("SHASUMS256.txt of Node.js 22 names no archive for this machine")
+    digest, name = match.groups()
+    target = work / name
+    if not target.is_file() or hashlib.sha256(target.read_bytes()).hexdigest() != digest:
+        say(f"downloading {name}")
+        download(f"{NODE_BASE}/{name}", target)
+    return target, digest
+
+
+def own_address() -> str:
+    """The address this machine uses towards the network; nothing is sent to find it."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        try:
+            probe.connect(("192.0.2.1", 9))
+            return probe.getsockname()[0]
+        except OSError:
+            return socket.gethostname()
+
+
+def read(path: str) -> str:
+    try:
+        return Path(path).read_text(encoding="utf-8")
+    except OSError:
+        return ""
+
+
+def web_setting(key: str, default: str) -> str:
+    found = re.search(rf"^{key}=(.*)$", read(WEB_ENV), flags=re.MULTILINE)
+    return found.group(1).strip() if found and found.group(1).strip() else default
+
+
+# ---------------------------------------------------------------- checks
+def answer(url: str, context: ssl.SSLContext | None = None) -> tuple[int, bytes]:
+    try:
+        with urllib.request.urlopen(url, timeout=5, context=context) as response:
+            return response.status, response.read(200_000)
+    except urllib.error.HTTPError as error:
+        return error.code, b""
+    except (OSError, ValueError):
+        return 0, b""
+
+
+def certificate_der(pem: str) -> bytes | None:
+    found = re.search(r"-----BEGIN CERTIFICATE-----.+?-----END CERTIFICATE-----", pem, flags=re.DOTALL)
+    try:
+        return ssl.PEM_cert_to_DER_cert(found.group(0)) if found else None
+    except ValueError:
+        return None
+
+
+def served(address: str, port: int) -> bytes | None:
+    try:
+        return certificate_der(ssl.get_server_certificate((address, port), timeout=5))
+    except (OSError, ValueError):
+        return None
+
+
+def listens(address: str, port: int) -> bool:
+    try:
+        with socket.create_connection((address, port), timeout=3):
+            return True
+    except OSError:
+        return False
+
+
+def checks() -> list[tuple[bool, str]]:
+    results: list[tuple[bool, str]] = []
+
+    def add(good: bool, text: str) -> None:
+        results.append((good, text))
+
+    try:
+        installed = json.loads(read(INSTALLED))
+        server, studio = installed["server"]["version"], installed["studio"]["version"]
+    except (ValueError, KeyError, TypeError):
+        return [(False, f"SYNWAVE is not installed here ({INSTALLED} cannot be read)")]
+    add(True, f"installed: server {server}, studio {studio}")
+    for unit in ("synwave-server.service", "synwave-web.service"):
+        state = subprocess.run(["systemctl", "is-active", unit], capture_output=True, text=True, check=False).stdout.strip()
+        add(state == "active", f"service {unit}: {state or 'unknown'}")
+    host = web_setting("SYNWAVE_WEB_HOST", "127.0.0.1")
+    port = int(web_setting("SYNWAVE_WEB_PORT", str(HTTPS_PORT)))
+    local = "127.0.0.1" if host == "0.0.0.0" else host
+    add(listens("127.0.0.1", SERVER_PORT), f"port 127.0.0.1:{SERVER_PORT} (server)")
+    add(listens(local, port), f"port {host}:{port} (HTTPS)")
+    status, body = answer(f"http://127.0.0.1:{SERVER_PORT}/api/health")
+    try:
+        health = json.loads(body)
+    except ValueError:
+        health = {}
+    add(status == 200 and health.get("version") == server, f"server health: {health.get('status')} {health.get('version')}")
+    context = ssl.create_default_context()
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE  # the certificate is compared with the file below
+    base = f"https://{local}:{port}"
+    status, _ = answer(f"{base}/api/health", context)
+    add(status == 200, f"HTTPS health: {status or 'no answer'}")
+    add(served(local, port) is not None and served(local, port) == certificate_der(read(CERTIFICATE)),
+        "HTTPS presents the certificate of this machine")
+    status, body = answer(f"{base}/", context)
+    add(status == 200 and b"<!doctype html" in body.lower(), f"Studio answers: {status or 'no answer'}")
+    status, _ = answer(f"{base}/api/v1/telemetry", context)
+    add(status == 401, f"reading without signing in is refused: {status or 'no answer'}")
+    if host.startswith("127."):
+        add(True, "note: HTTPS listens on this machine only (--lan opens it to the network)")
+    return results
+
+
+def check_and_report() -> bool:
+    results = checks()
+    for good, text in results:
+        say(f"{'ok  ' if good else 'FAIL'} {text}")
+    failed = sum(1 for good, _ in results if not good)
+    say(f"CHECK=FAIL ({failed})" if failed else "CHECK=PASS")
+    return failed == 0
+
+
+def parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(description="Install or update SYNWAVE from the latest releases. Without --apply nothing is changed.")
+    p.add_argument("--apply", action="store_true", help="do it (needs root)")
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--rollback", action="store_true", help="go back to the version that ran before")
+    mode.add_argument("--check", action="store_true", help="only check what is installed")
+    p.add_argument("--lan", action="store_true", help="Studio answers the network, not only this machine")
+    p.add_argument("--public-host", help="name or address the browser uses; default: the address of this machine")
+    p.add_argument("--work", help="folder for the downloads")
+    return p
+
+
+def main(arguments: list[str] | None = None) -> int:
+    options = parser().parse_args(arguments)
+    try:
+        if options.check:
+            return 0 if check_and_report() else 1
+        root = hasattr(os, "geteuid") and os.geteuid() == 0
+        if options.apply and not root:
+            raise Stop("--apply needs root: run it with sudo")
+        work = Path(options.work) if options.work else (
+            Path("/var/cache/synwave-install") if root else Path.home() / ".cache" / "synwave-install")
+        work.mkdir(parents=True, exist_ok=True)
+        tools = get_installer(work)
+        apply = ["--apply"] if options.apply else []
+        if options.rollback:
+            code = subprocess.run([sys.executable, str(tools / "manage_cm5.py"), "rollback", *apply], check=False).returncode
+            if code == 0 and options.apply:
+                return 0 if check_and_report() else 1
+            return code
+        command = [sys.executable, str(tools / "install_cm5.py"), "--packages", str(get_packages(work)),
+                   "--public-host", options.public_host or own_address(), "--public-key", PUBLIC_KEY, "--https", *apply]
+        if options.lan:
+            command += ["--https-bind", "0.0.0.0"]
+        if not Path(SERVER_UNIT).is_file():
+            archive, digest = get_node(work)
+            command += ["--node-archive", str(archive), "--node-sha256", digest]
+        code = subprocess.run(command, check=False).returncode
+        if code != 0 or not options.apply:
+            return code
+        good = check_and_report()
+        if Path("/etc/synwave/first-admin-token").is_file():
+            say("first installation: read the token with 'sudo cat /etc/synwave/first-admin-token', create your user in Studio, "
+                "then 'sudo rm /etc/synwave/first-admin-token'")
+        return 0 if good else 1
+    except (Stop, OSError) as error:
+        print(f"[synwave] ERROR: {error}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

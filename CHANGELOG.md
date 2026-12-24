@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- `tools/update_cm5.py`: one command that installs SYNWAVE, or updates what is installed, with the latest published releases (packages verified by the installer), checks the services, ports, HTTPS and Studio afterwards, and goes back with `--rollback`. A new rehearsal in GitHub Actions (arm64 container, not the board) installs from a clean machine and updates older installations with it.
+
 ### Changed
 
 - Project manifest: `evidence` is now `simulator`, from `tests/fpga_emulator/guest_test.c` (the driver against a simulated device in QEMU, workflow of the FPGA driver). The maturity does not change; nothing has run on hardware.
