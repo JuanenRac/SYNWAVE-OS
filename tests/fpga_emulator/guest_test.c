@@ -284,7 +284,7 @@ static void test_channel(int fd, unsigned int c)
 	size_t len = c < SWV_FM_CHANNELS ? SWV_FM_BLOCK_BYTES : 512;
 	uint8_t *buf = mmap(NULL, slot * SWV_RING_MAX, PROT_READ | PROT_WRITE, MAP_SHARED, fd, (off_t)c * SWV_MMAP_STRIDE);
 	struct swv_ch_queue q;
-	struct swv_ch_status s;
+	struct swv_ch_status s, before;
 	struct swv_events ev = { 0 };
 	uint32_t crc = 0;
 	unsigned int i, k;
@@ -300,13 +300,14 @@ static void test_channel(int fd, unsigned int c)
 	CHECK(open_channel(fd, c, 8) == 0);
 	CHECK(open_channel(fd, c, 8) < 0 && errno == EBUSY);
 	ctl_set(SWM_CTL_DATA_CRC, 0);
+	before = status_of(fd, c);	/* the counters of the device are never cleared by a flush */
 	q = blocks(c, 0, 6, now_units(fd) + 100 * MS);
 	q.items[0].flags = SWV_FLAG_START;
 	q.items[5].flags = SWV_FLAG_END;
 	CHECK(ioctl(fd, SWV_IOC_CH_QUEUE, &q) == 0);
 	msleep(400);
 	s = status_of(fd, c);
-	CHECK(s.cnt_played == 6 && s.cnt_late == 0 && s.cnt_error == 0);
+	CHECK(s.cnt_played - before.cnt_played == 6 && s.cnt_late == before.cnt_late && s.cnt_error == before.cnt_error);
 	CHECK(s.consumer == 6 && s.state == SWV_CH_OFF && s.last_sequence == 105);
 	CHECK(ctl_get(SWM_CTL_DATA_CRC) == crc);	/* the device read exactly what was written */
 	CHECK(ioctl(fd, SWV_IOC_EVENTS, &ev) == 0 && (ev.irq & SWV_IRQ_CONSUMED) && (ev.channels & (1U << c)));
@@ -571,6 +572,7 @@ static void test_hot_remove(void)
 	CHECK(munmap(buf, 4096) == 0 && close(fd) == 0);
 	CHECK(write_file("/sys/bus/pci/rescan", "1") == 0);
 	msleep(200);
+	CHECK(map_ctl() == 0);	/* the test window may be at another address now */
 	fd = open(DEV, O_RDWR);
 	CHECK(fd >= 0);
 	test_channel(fd, 0);
