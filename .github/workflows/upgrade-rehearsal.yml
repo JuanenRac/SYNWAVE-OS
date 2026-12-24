@@ -1,0 +1,55 @@
+# SYNWAVE - upgrades an installation of the latest published release to main on arm64 Debian trixie, with data.
+# Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+# GPL-3.0-or-later - see LICENSE
+#
+# A container with systemd on an arm64 runner stands for the compute module. It is not the board: kernel, firmware,
+# storage and the network are those of the runner. Every key and password is made for the run.
+name: Upgrade rehearsal
+
+on:
+  pull_request:
+    paths:
+      - "tools/**"
+      - "systemd/**"
+      - "config/**"
+      - "tests/upgrade_rehearsal/**"
+      - "tests/cm5_rehearsal/Dockerfile"
+      - ".github/workflows/upgrade-rehearsal.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: upgrade-rehearsal-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  upgrade:
+    name: Upgrade from the published release, way back and restore
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          package-manager-cache: false
+
+      - name: Previous release, upgrade, way back, restore
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: bash tests/upgrade_rehearsal/run.sh "$RUNNER_TEMP/upgrade"
+
+      - name: What the services said
+        if: failure()
+        run: |
+          docker exec upgrade systemctl --no-pager --failed || true
+          docker exec upgrade journalctl --no-pager -n 120 || true
+          docker logs upgrade || true
