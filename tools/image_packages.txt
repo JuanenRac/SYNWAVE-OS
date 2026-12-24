@@ -1,0 +1,20 @@
+# SYNWAVE - tools/image_packages.txt
+# Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+# GPL-3.0-or-later - see LICENSE
+# What the base image holds beside the essential packages of Debian: one name a line. No desktop, no compiler, no SSH.
+ca-certificates
+chrony
+dbus
+iproute2
+mount
+netbase
+nftables
+openssl
+passwd
+procps
+python3
+systemd
+systemd-sysv
+udev
+wireguard-tools
+xz-utils

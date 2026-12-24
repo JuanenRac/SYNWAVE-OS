@@ -17,7 +17,7 @@ SYNWAVE-SERVER and SYNWAVE-STUDIO on a Raspberry Pi CM5 with Debian trixie (arm6
 | State, users, alarms, audit | `/var/lib/synwave/data` |
 | Version list, upgrade journal | `/var/lib/synwave-update` |
 | Services | `synwave-server`, `synwave-web`, `synwave-update` (off) |
-| Users | one per service, made by systemd (`DynamicUser`); none is added to `/etc/passwd` |
+| Users | one per service, made by systemd (`DynamicUser`); none is added to `/etc/passwd` unless you ask for fixed users (below) |
 | Ports | `127.0.0.1:8470` (server), `8471` (Studio over HTTPS) |
 
 ## Which steps need sudo
@@ -37,6 +37,7 @@ SYNWAVE-SERVER and SYNWAVE-STUDIO on a Raspberry Pi CM5 with Debian trixie (arm6
 | `backup_machine.py create`, `restore --apply`, `doctor.py` (SYNWAVE-INFRA) | yes |
 | `backup_machine.py check` | only if the archive belongs to root |
 | Opening port 8471 in your own firewall, if you have one | yes; the installer does not touch it |
+| `system_cm5.py ... --apply` (the optional settings below) | yes |
 
 ## Install
 
@@ -124,6 +125,59 @@ sudo systemctl restart synwave-server synwave-web
 
 The archive is not encrypted and holds keys: keep it as carefully as the machine.
 
+## Services
+
+`synwave-server` and `synwave-web` tell systemd they are ready when they answer, not when the process exists (`Type=notify`), and are started again when they stop answering for 30 seconds. A service that fails five times in ten minutes stays stopped: look at `journalctl -u synwave-server`, then `sudo systemctl reset-failed` and start it. Their memory and CPU are limited (server 1 GB and 150 %, web 256 MB and 50 %).
+
+## Optional system settings
+
+The installer never applies these. `tools/system_cm5.py` prints what each command would do; it changes something only with `--apply`, and each one has a way back. `python3 SYNWAVE-OS/tools/system_cm5.py status` shows what is on. They were rehearsed in containers on an arm64 runner, **not on a real machine**: keep a way to reach the machine (screen and keyboard) the first time.
+
+### Fixed users
+
+```bash
+sudo python3 SYNWAVE-OS/tools/system_cm5.py users on --apply
+sudo python3 SYNWAVE-OS/tools/system_cm5.py users off --apply
+```
+
+Creates `synwave-server` and `synwave-web` (no password, no shell), moves the state to `/var/lib/synwave` for the server alone and restarts the running services. When the server does not answer, the previous users come back by themselves. `off` removes the two users again.
+
+### Firewall
+
+```bash
+sudo python3 SYNWAVE-OS/tools/system_cm5.py firewall try --allow-from 192.168.1.0/24 --apply
+sudo python3 SYNWAVE-OS/tools/system_cm5.py firewall confirm --apply
+sudo python3 SYNWAVE-OS/tools/system_cm5.py firewall off --apply
+```
+
+`try` loads the rules and **undoes them by itself** after 180 seconds (`--seconds`), or at a restart, unless you `confirm` them: before confirming, open a new SSH session and Studio. By default the rules only guard SYNWAVE (port 8471 for the networks you name, 8470 for this machine) and leave SSH and other software as they are. `--closed` turns away everything that is not listed, for a machine that runs SYNWAVE alone: it asks for `--ssh-from <network>` (or `--no-ssh`) and `--keep-open 8883/tcp` for other ports. The rules live in their own table (`inet synwave`).
+
+### VPN (WireGuard)
+
+```bash
+sudo apt install wireguard-tools nftables
+sudo python3 SYNWAVE-OS/tools/system_cm5.py vpn on --endpoint <public name or address> --apply
+sudo python3 SYNWAVE-OS/tools/system_cm5.py vpn add phone --out phone.conf --apply
+sudo python3 SYNWAVE-OS/tools/system_cm5.py vpn remove phone --apply
+sudo python3 SYNWAVE-OS/tools/system_cm5.py vpn off --apply
+```
+
+Off until you switch it on. A device reaches Studio (port 8471) and nothing else. Forward only the VPN port (51820/udp, `--port`) of your router to the machine, and never open Studio to the Internet. Studio has to listen on the network (`--https-bind 0.0.0.0`); the self-signed certificate does not name the VPN address, so the browser warns: compare the fingerprint. `phone.conf` holds the private key of the device: import it and delete it, or make the key in the device and give `--public-key`. `vpn off --forget` also removes the keys. With the closed firewall, run `firewall try` and `confirm` again after `vpn on`.
+
+### Time
+
+```bash
+sudo apt install chrony
+sudo python3 SYNWAVE-OS/tools/system_cm5.py time on --apply
+sudo python3 SYNWAVE-OS/tools/system_cm5.py time off --apply
+```
+
+Adds authenticated time sources (NTS) to chrony; `--server <host>` names your own, `--no-nts` for plain NTP. Installing chrony replaces the time service of the system.
+
+## Base image
+
+`sudo tools/build_image.sh <folder>` (arm64, `mmdebstrap`) builds a root file system of Debian trixie with the packages of `tools/image_packages.txt`, and the lists of packages and files to compare two builds. It is not a bootable card: the kernel, the boot loader and the partitions of the board are not in it. GitHub Actions builds it twice and installs SYNWAVE on it from a clean start.
+
 ## Uninstall
 
 ```bash
@@ -131,4 +185,4 @@ python3 SYNWAVE-OS/tools/manage_cm5.py uninstall
 sudo python3 SYNWAVE-OS/tools/manage_cm5.py uninstall --apply
 ```
 
-Programs, the own Node.js and the units go; settings, certificate, users and state stay for a later install. `--purge` removes those too. Other software of the machine, the firewall and the system's Node.js are not touched.
+Optional settings that are on (firewall, VPN, time sources, fixed users) are switched off. Programs, the own Node.js and the units go; settings, certificate, users and state stay for a later install. `--purge` removes those too. Other software of the machine, its own firewall rules and the system's Node.js are not touched. The users `synwave-server` and `synwave-web`, when they were made, are removed with `--purge`.

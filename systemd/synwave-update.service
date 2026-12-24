@@ -20,7 +20,8 @@ UMask=0022
 TimeoutStartSec=900
 NoNewPrivileges=yes
 ProtectSystem=strict
-ReadWritePaths=/opt/synwave -/var/lib/private/synwave
+# The state is in private/ with a dynamic user and in /var/lib/synwave with a fixed one.
+ReadWritePaths=/opt/synwave -/var/lib/private/synwave -/var/lib/synwave
 ProtectHome=yes
 PrivateTmp=yes
 
