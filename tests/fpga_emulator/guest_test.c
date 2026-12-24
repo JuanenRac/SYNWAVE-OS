@@ -510,11 +510,12 @@ static void test_fuzz(int fd)
 			(void)n;
 		}
 		if (i % 101 == 0) {
-			void *p = mmap(NULL, 4096UL << (rand() % 8), PROT_READ, MAP_SHARED, fd,
+			size_t size = 4096UL << (rand() % 8);
+			void *p = mmap(NULL, size, PROT_READ, MAP_SHARED, fd,
 				       (off_t)(rand() % 10) * SWV_MMAP_STRIDE + (rand() % 3) * 4096);
 
 			if (p != MAP_FAILED)
-				munmap(p, 4096);
+				munmap(p, size);	/* a mapping left behind would keep the device open */
 		}
 	}
 	fcntl(fd, F_SETFL, flags);
@@ -552,6 +553,8 @@ static void test_hot_remove(void)
 	CHECK(fd >= 0 && open_channel(fd, 0, 8) == 0);
 	buf = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
 	CHECK(buf != MAP_FAILED);
+	if (buf == MAP_FAILED)
+		return;
 	buf[0] = 1;
 	snprintf(path, sizeof(path), "%s/remove", pci_dir);
 	CHECK(write_file(path, "1") == 0);
