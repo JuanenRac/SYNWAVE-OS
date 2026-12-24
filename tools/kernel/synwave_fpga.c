@@ -307,7 +307,8 @@ static ssize_t swv_read(struct file *file, char __user *to, size_t len, loff_t *
 	if (!err && copy_to_user(to, frame, got))
 		err = -EFAULT;
 	kfree(frame);
-	return err ? err : got;
+	/* got is unsigned: without the casts a negative err would be returned as a large positive count. */
+	return err ? (ssize_t)err : (ssize_t)got;
 }
 
 static __poll_t swv_poll(struct file *file, poll_table *table)

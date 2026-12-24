@@ -40,6 +40,21 @@ static volatile uint32_t *ctl;
 static char pci_dir[300];
 
 #define CHECK(cond) check((cond), #cond, __LINE__)
+/* Says where it is, and a step that does not come back ends the run (init dies, the kernel panics, QEMU exits). */
+#define STEP(call) do { printf("step %s\n", #call); alarm_at(60); call; } while (0)
+
+static void give_up(int sig)
+{
+	printf("a step did not end\nSWV_TEST=FAIL\n");
+	sync();
+	reboot(RB_POWER_OFF);
+}
+
+static void alarm_at(unsigned int seconds)
+{
+	signal(SIGALRM, give_up);
+	alarm(seconds);
+}
 
 static void check(int ok, const char *what, int line)
 {
@@ -593,18 +608,18 @@ int main(void)
 		CHECK(load_module() == 0);
 		fd = open(DEV, O_RDWR);
 		CHECK(fd >= 0);
-		test_identity(fd);
-		test_frames(fd);
-		test_heartbeat(fd);
-		test_channel(fd, 0);
-		test_channel(fd, SWV_DAB_FIRST);
-		test_channel_faults(fd);
-		test_loading(fd);
-		test_fuzz(fd);
+		STEP(test_identity(fd));
+		STEP(test_frames(fd));
+		STEP(test_heartbeat(fd));
+		STEP(test_channel(fd, 0));
+		STEP(test_channel(fd, SWV_DAB_FIRST));
+		STEP(test_channel_faults(fd));
+		STEP(test_loading(fd));
+		STEP(test_fuzz(fd));
 		close(fd);
-		test_killed_process();
-		test_link_down();
-		test_hot_remove();
+		STEP(test_killed_process());
+		STEP(test_link_down());
+		STEP(test_hot_remove());
 		CHECK(unload_module() == 0);
 		check_kernel_log();
 	}
