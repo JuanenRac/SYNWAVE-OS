@@ -12,7 +12,7 @@
   ],
   "deployment_target": "Compute module",
   "maturity": "scaffolding",
-  "evidence": "none",
+  "evidence": "simulator",
   "hardware_bound": false,
   "family": "Support",
   "parent": "SYNWAVE-CORE",

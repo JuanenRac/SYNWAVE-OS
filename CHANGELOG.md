@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Changed
+
+- Project manifest: `evidence` is now `simulator`, from `tests/fpga_emulator/guest_test.c` (the driver against a simulated device in QEMU, workflow of the FPGA driver). The maturity does not change; nothing has run on hardware.
+
 ## [0.0.3] - FPGA driver, upgrade rehearsal and system hardening
 
 - New rehearsal in GitHub Actions (arm64 container, not the board): an installation of the latest published release with accounts and settings is upgraded to main, taken back and restored from a copy.
