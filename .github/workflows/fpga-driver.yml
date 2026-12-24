@@ -1,0 +1,97 @@
+# SYNWAVE - builds the FPGA driver and tries it against the simulated device in a virtual machine.
+# Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+# GPL-3.0-or-later - see LICENSE
+#
+# The device is a model in QEMU, not hardware: nothing here proves a timing or a board. The virtual machine boots the
+# kernel of the x86 runner; for arm64 the driver is only compiled.
+name: FPGA driver
+
+on:
+  pull_request:
+    paths:
+      - "tools/kernel/**"
+      - "tests/fpga_emulator/**"
+      - ".github/workflows/fpga-driver.yml"
+  push:
+    branches: [main]
+    paths:
+      - "tools/kernel/**"
+      - "tests/fpga_emulator/**"
+      - ".github/workflows/fpga-driver.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fpga-driver-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  emulated:
+    name: Driver against the simulated device
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the build tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends ninja-build libglib2.0-dev pkg-config python3-venv cpio \
+            "linux-headers-$(uname -r)" > /dev/null
+
+      - name: Test the model of the device
+        run: bash tests/fpga_emulator/model_test.sh "$RUNNER_TEMP/model"
+
+      - name: Restore QEMU with the simulated device
+        id: qemu
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/qemu
+          key: qemu-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tests/fpga_emulator/synwave_qemu.c', 'tests/fpga_emulator/synwave_model.*', 'tests/fpga_emulator/build_qemu.sh', 'tools/kernel/synwave_fpga_map*.h') }}
+
+      - name: Build QEMU with the simulated device
+        if: steps.qemu.outputs.cache-hit != 'true'
+        run: bash tests/fpga_emulator/build_qemu.sh "$RUNNER_TEMP/qemu-source" "$RUNNER_TEMP/qemu"
+
+      - name: Boot it and test the driver
+        run: |
+          set -euo pipefail
+          if [ -e /dev/kvm ]; then sudo chmod 666 /dev/kvm; fi
+          sudo install -m 0644 "/boot/vmlinuz-$(uname -r)" "$RUNNER_TEMP/vmlinuz"
+          bash tests/fpga_emulator/run_guest.sh "$RUNNER_TEMP/qemu/bin/qemu-system-x86_64" "$RUNNER_TEMP/vmlinuz" \
+            "/lib/modules/$(uname -r)/build" "$RUNNER_TEMP/guest"
+
+  arm64:
+    name: Compile for arm64 (${{ matrix.release }})
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        release: [bookworm, trixie]
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Compile against the Debian kernel headers
+        env:
+          RELEASE: ${{ matrix.release }}
+        run: |
+          set -euo pipefail
+          docker run --rm --volume "$PWD:/work:ro" "debian:$RELEASE" bash -euo pipefail -c '
+            apt-get update -qq
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends linux-headers-arm64 make gcc > /dev/null
+            headers="$(ls -d /usr/src/linux-headers-*-arm64 | head -1)"
+            cp -r /work/tools/kernel /tmp/driver
+            make -C /tmp/driver KDIR="$headers" KCFLAGS=-Werror
+            make -C /tmp/driver KDIR="$headers" clean
+            cp /tmp/driver/synwave_fpga_map_example.h /tmp/other_map.h
+            make -C /tmp/driver KDIR="$headers" KCFLAGS=-Werror SWV_MAP=/tmp/other_map.h'
