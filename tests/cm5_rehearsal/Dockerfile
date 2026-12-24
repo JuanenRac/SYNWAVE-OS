@@ -7,7 +7,7 @@
 FROM debian:trixie
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-    ca-certificates curl dbus hostname iproute2 jq nodejs npm openssl procps python3 systemd systemd-sysv xz-utils \
+    ca-certificates curl dbus hostname iproute2 jq nodejs npm openssl procps python3 python3-numpy systemd systemd-sysv xz-utils \
  && rm -rf /var/lib/apt/lists/*
 RUN set -eu; cd /tmp; base=https://nodejs.org/dist/latest-v22.x; \
     curl -fsSLO "$base/SHASUMS256.txt"; \

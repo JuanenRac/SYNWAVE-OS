@@ -18,6 +18,7 @@ cd "$sources/SYNWAVE-SERVER"
 tar -czf "$out/synwave/synwave-server-$(version synwave.project.json).tgz" dist package.json package-lock.json LICENSE
 cd "$sources/SYNWAVE-STUDIO"
 tar -czf "$out/synwave/synwave-studio-$(version synwave.project.json).tgz" dist LICENSE
+python3 -m pip wheel --quiet --no-deps --wheel-dir "$out/synwave" "$sources/SYNWAVE-RF-ANALYZER"
 cp "$sources/SYNWAVE-SERVER/tools/sign_package.mjs" "$sources/SYNWAVE-INFRA/scripts/backup_machine.py" "$out/synwave/"
 [ -z "$only" ] || exit 0
 cd "$sources/NEXUSWAVE-SERVER"

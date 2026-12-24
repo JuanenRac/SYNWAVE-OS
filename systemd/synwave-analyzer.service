@@ -1,0 +1,38 @@
+# =============================================================================
+# SYNWAVE - systemd/synwave-analyzer.service
+# Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+# GPL-3.0-or-later - see LICENSE
+# =============================================================================
+# The RF analyzer in SIMULATION: a synthetic signal, receive only, every answer
+# marked as simulated. It listens on this computer only and opens no device.
+[Unit]
+Description=SYNWAVE RF analyzer (simulation)
+After=network.target
+# Five failures in ten minutes and it stays stopped, to be looked at.
+StartLimitIntervalSec=600
+StartLimitBurst=5
+
+[Service]
+DynamicUser=yes
+Environment=PYTHONPATH=/opt/synwave/analyzer
+Environment=PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 OPENBLAS_NUM_THREADS=1
+ExecStart=/usr/bin/python3 -P -m synwave_analyzer --config /etc/synwave/analyzer.json serve --synthetic
+Restart=on-failure
+RestartSec=5
+# It gives way to everything else of the machine.
+Nice=10
+CPUQuota=50%
+MemoryMax=384M
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+CapabilityBoundingSet=
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=multi-user.target
