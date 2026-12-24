@@ -41,7 +41,7 @@ SYNWAVE-SERVER and SYNWAVE-STUDIO on a Raspberry Pi CM5 with Debian trixie (arm6
 
 ## One command
 
-On the machine (needs `git`, `python3`, `openssl` and the network). It installs, or updates what is installed, with the latest published releases; on a first installation it brings its own Node.js 22 and leaves the one of the system alone.
+On the machine (needs `git`, `python3`, `openssl` and the network). It installs, or updates what is installed, with the latest published releases; on a first installation it brings its own Node.js 22 and leaves the one of the system alone. It also installs `libfaad2` with apt when it is missing (sound of DAB+ in the software receiver of SYNWAVE-TOOLS); when that cannot be done it says so and installs the rest.
 
 ```bash
 d=$(mktemp -d) && git clone -q --depth 1 https://github.com/JuanenRac/SYNWAVE-OS.git "$d" && sudo python3 "$d/tools/update_cm5.py" --lan --apply

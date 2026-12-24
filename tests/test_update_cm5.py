@@ -50,6 +50,38 @@ class UpdateTest(unittest.TestCase):
             self.assertEqual(update_cm5.main(["--apply"]), 1)
             installer.assert_not_called()
 
+    def aac(self, apply: bool, present: bool, results: list[bool]) -> tuple[list[tuple[str, ...]], str]:
+        calls: list[tuple[str, ...]] = []
+
+        def apt(*arguments: str) -> bool:
+            calls.append(arguments)
+            return results.pop(0)
+
+        out = io.StringIO()
+        with mock.patch.object(update_cm5, "aac_library", lambda: present), mock.patch.object(update_cm5, "apt_get", apt), \
+                contextlib.redirect_stdout(out):
+            update_cm5.install_aac(apply)
+        return calls, out.getvalue()
+
+    def test_libfaad2_is_installed_only_when_missing_and_applying(self) -> None:
+        self.assertEqual(self.aac(True, True, [])[0], [])
+        self.assertEqual(self.aac(False, False, [])[0], [])
+        calls, text = self.aac(True, False, [True])
+        self.assertEqual([call[0] for call in calls], ["install"])
+        self.assertIn("libfaad2", calls[0])
+        self.assertIn("installed", text)
+
+    def test_libfaad2_that_is_not_available_does_not_stop_the_rest(self) -> None:
+        calls, text = self.aac(True, False, [False, True, False])
+        self.assertEqual([call[0] for call in calls], ["install", "update", "install"])
+        self.assertIn("could not be installed", text)
+        self.assertIn("could not be installed", self.aac(True, False, [False, False])[1])
+
+    def test_without_apt_nothing_runs(self) -> None:
+        with mock.patch.object(update_cm5.shutil, "which", lambda name: None), mock.patch.object(update_cm5.subprocess, "run") as run:
+            self.assertFalse(update_cm5.apt_get("install", "libfaad2"))
+            run.assert_not_called()
+
     def test_the_key_is_the_one_of_the_releases(self) -> None:
         self.assertRegex(update_cm5.PUBLIC_KEY, r"^[0-9a-f]{64}$")
 

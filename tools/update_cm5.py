@@ -14,16 +14,23 @@ Without --apply it downloads and prints the plan and changes nothing on the mach
 SYNWAVE-STUDIO and the installer (SYNWAVE-OS) from their latest releases, not from the main branch, and on a first
 installation the latest Node.js 22 (checked against its SHASUMS256.txt). The installer of that release does the work: it
 verifies the signature of each package with the key below and puts the previous installation back when the new one does
-not answer. The RF analyzer comes with them when its latest release carries a signed wheel: it runs in simulation. After --apply the checks run by themselves. Nothing here can make the equipment transmit.
+not answer. The RF analyzer comes with them when its latest release carries a signed wheel: it runs in simulation. After --apply the checks run by
+themselves. Nothing here can make the equipment transmit.
+
+It also installs libfaad2 of the system with apt when it is missing (the software receiver of SYNWAVE-TOOLS needs it for the sound of DAB+). When that
+cannot be done, it says so and SYNWAVE is installed all the same.
 """
 from __future__ import annotations
 
 import argparse
+import ctypes
+import ctypes.util
 import hashlib
 import json
 import os
 import platform
 import re
+import shutil
 import socket
 import ssl
 import subprocess
@@ -174,6 +181,46 @@ def web_setting(key: str, default: str) -> str:
     return found.group(1).strip() if found and found.group(1).strip() else default
 
 
+# ---------------------------------------------------------------- AAC decoder
+def aac_library() -> bool:
+    """True when libfaad2 can be loaded."""
+    for name in (ctypes.util.find_library("faad"), "libfaad.so.2"):
+        if name:
+            try:
+                ctypes.CDLL(name)
+                return True
+            except OSError:
+                pass
+    return False
+
+
+def apt_get(*arguments: str) -> bool:
+    if shutil.which("apt-get") is None:
+        return False
+    try:
+        # A lock held by another apt is waited for a limited time; nothing is asked.
+        return subprocess.run(["apt-get", "-o", "DPkg::Lock::Timeout=120", *arguments], check=False, timeout=900,
+                              stdin=subprocess.DEVNULL, env={**os.environ, "DEBIAN_FRONTEND": "noninteractive"}).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def install_aac(apply: bool) -> None:
+    """libfaad2 for the sound of DAB+ in the software receiver. It never stops the rest."""
+    if aac_library():
+        say("libfaad2 is there (sound of DAB+)")
+        return
+    if not apply:
+        say("plan: install libfaad2 with apt (sound of DAB+)")
+        return
+    install = ("install", "-y", "--no-install-recommends", "--no-upgrade", "libfaad2")
+    # A machine whose package lists are old or empty needs them read again.
+    if apt_get(*install) or (apt_get("update") and apt_get(*install)):
+        say("libfaad2 installed (sound of DAB+)")
+    else:
+        say("libfaad2 could not be installed: no sound of DAB+ in the software receiver until 'sudo apt install libfaad2'")
+
+
 # ---------------------------------------------------------------- checks
 def answer(url: str, context: ssl.SSLContext | None = None) -> tuple[int, bytes]:
     try:
@@ -314,6 +361,7 @@ def main(arguments: list[str] | None = None) -> int:
             if code == 0 and options.apply:
                 return 0 if check_and_report() else 1
             return code
+        install_aac(options.apply)
         command = [sys.executable, str(tools / "install_cm5.py"), "--packages", str(get_packages(work)),
                    "--public-host", options.public_host or own_address(), "--public-key", PUBLIC_KEY, "--https", *apply]
         if options.lan:
