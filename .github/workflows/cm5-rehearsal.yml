@@ -47,7 +47,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir "$RUNNER_TEMP/sources"
-          for name in SYNWAVE-SERVER SYNWAVE-STUDIO SYNWAVE-INFRA NEXUSWAVE-SERVER NEXUSWAVE-STUDIO; do
+          for name in SYNWAVE-SERVER SYNWAVE-STUDIO SYNWAVE-INFRA SYNWAVE-RF-ANALYZER NEXUSWAVE-SERVER NEXUSWAVE-STUDIO; do
             url="https://github.com/$GITHUB_REPOSITORY_OWNER/$name"
             ref=main
             if git ls-remote --exit-code --heads "$url" "refs/heads/$BRANCH" > /dev/null; then ref="$BRANCH"; fi

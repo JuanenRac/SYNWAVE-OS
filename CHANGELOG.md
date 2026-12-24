@@ -6,6 +6,8 @@ All notable changes to this project are documented here.
 
 ### Added
 
+- The installer also installs the RF analyzer when the signed wheel of SYNWAVE-RF-ANALYZER is beside the packages: service `synwave-analyzer` on `127.0.0.1:8472`, running in simulation (synthetic signal, receive only, marked as simulated), with `SYNWAVE_ANALYZER_URL` of the server pointed at it. It needs `python3-numpy`; without it, or without a signed wheel, the rest is installed as before. `manage_cm5.py analyzer off|on` switches it off and on, and upgrades keep that choice. Rehearsed in GitHub Actions (arm64 container, not the board).
+
 - The release rehearsal also installs SYNWAVE and NEXUSWAVE on the same stand-in, each with its own command.
 - `tools/update_cm5.py`: one command that installs SYNWAVE, or updates what is installed, with the latest published releases (packages verified by the installer), checks the services, ports, HTTPS and Studio afterwards, and goes back with `--rollback`. A new rehearsal in GitHub Actions (arm64 container, not the board) installs from a clean machine and updates older installations with it.
 

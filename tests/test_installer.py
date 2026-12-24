@@ -15,6 +15,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest import mock
 
@@ -186,6 +187,67 @@ class InstallerTest(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertEqual(web.read_bytes(), before)
         self.assertIn("https://synwave.local:9443 (listening on 192.0.2.7)", out)
+
+    def wheel(self, version: str) -> Path:
+        path = self.packages / f"synwave_analyzer-{version}-py3-none-any.whl"
+        with zipfile.ZipFile(path, "w") as wheel:
+            wheel.writestr("synwave_analyzer/__main__.py", "# analyzer " + version)
+            wheel.writestr("synwave_analyzer/receiver.json", json.dumps({"frequency_hz": 98000000, "listen_port": 8095}))
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        message = self.work / "message"
+        message.write_bytes(f"synwave-pkg/1|analyzer|{version}|{digest}".encode())
+        signature = subprocess.run(["openssl", "pkeyutl", "-sign", "-rawin", "-inkey", str(self.key), "-in", str(message)],
+                                   check=True, capture_output=True).stdout
+        path.with_name(path.name + ".sha256").write_text(f"{digest}  {path.name}\n", encoding="ascii")
+        path.with_name(path.name + ".sig").write_text(signature.hex() + "\n", encoding="ascii")
+        return path
+
+    def analyzer(self, state: str) -> tuple[int, str]:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            code = manage_cm5.main(["analyzer", state, "--apply", "--root", str(self.root)])
+        return code, out.getvalue()
+
+    def test_the_analyzer_comes_in_simulation_and_stays_off_when_switched_off(self):
+        self.assertEqual(self.run_installer("--apply")[0], 0)
+        self.assertFalse((self.root / "etc/systemd/system/synwave-analyzer.service").exists())
+        self.assertNotIn("SYNWAVE_ANALYZER_URL", self.settings())
+        self.wheel("1.0.0")
+        code, out = self.run_installer("--apply", "--https")
+        self.assertEqual(code, 0, out)
+        self.assertIn("systemctl enable synwave-analyzer.service", out)
+        self.assertEqual(self.settings()["SYNWAVE_ANALYZER_URL"], "http://127.0.0.1:8472")
+        self.assertIn("serve --synthetic\n", self.unit("synwave-analyzer.service"))
+        settings = json.loads((self.root / "etc/synwave/analyzer.json").read_text(encoding="utf-8"))
+        self.assertEqual((settings["listen_host"], settings["listen_port"]), ("127.0.0.1", 8472))
+        self.assertTrue((self.root / "opt/synwave/analyzer/synwave_analyzer/__main__.py").is_file())
+
+        code, out = self.analyzer("off")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.settings()["SYNWAVE_ANALYZER_URL"], "")
+        self.wheel("1.0.1")
+        code, out = self.run_installer("--apply", "--https")
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("systemctl enable synwave-analyzer.service", out)
+        self.assertEqual(self.settings()["SYNWAVE_ANALYZER_URL"], "")
+
+        code, out = self.analyzer("on")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.settings()["SYNWAVE_ANALYZER_URL"], "http://127.0.0.1:8472")
+        self.assertEqual(manage_cm5.rollback(manage_cm5.machine(str(self.root)), "analyzer", False), ["analyzer: 1.0.1 back to 1.0.0"])
+
+    def test_another_analyzer_given_by_the_owner_is_kept_and_an_unsigned_wheel_is_refused(self):
+        self.assertEqual(self.run_installer("--apply")[0], 0)
+        path = self.root / "etc/synwave/synwave.env"
+        path.write_text(path.read_text(encoding="utf-8") + "SYNWAVE_ANALYZER_URL=http://127.0.0.1:9000\n", encoding="utf-8")
+        wheel = self.wheel("1.0.0")
+        self.assertEqual(self.run_installer("--apply")[0], 0)
+        self.assertEqual(self.analyzer("off")[0], 0)
+        self.assertEqual(self.settings()["SYNWAVE_ANALYZER_URL"], "http://127.0.0.1:9000")
+        wheel.with_name(wheel.name + ".sig").write_text("0" * 128, encoding="ascii")
+        code, out = self.run_installer("--apply")
+        self.assertEqual(code, 1)
+        self.assertIn("signature", out)
 
     def test_an_older_version_is_refused(self):
         self.package("server", "1.0.1")

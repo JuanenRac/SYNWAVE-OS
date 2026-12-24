@@ -4,7 +4,10 @@
 # Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
 # GPL-3.0-or-later - see LICENSE
 # =============================================================================
-"""Installs SYNWAVE-SERVER and SYNWAVE-STUDIO on a Linux arm64 machine that may already run other software.
+"""Installs SYNWAVE-SERVER and SYNWAVE-STUDIO on a Linux arm64 machine that may already run other software, and the RF
+analyzer (SYNWAVE-RF-ANALYZER) when its signed wheel is beside the two packages. The analyzer is installed running IN
+SIMULATION (synthetic signal, everything it answers marked as simulated) and the server is pointed at it; it is receive
+only. manage_cm5.py analyzer off switches it off, and an upgrade keeps it off.
 
 Without --apply (or with --plan) it only prints what it would do. An upgrade is one step: the previous programs, unit
 files, settings, certificate and Node.js come back when the new ones do not answer, or on the next run when this one was
@@ -34,16 +37,28 @@ import tarfile
 import tempfile
 import time
 import urllib.request
+import zipfile
 from pathlib import Path, PurePosixPath
 
 SOURCE = Path(__file__).resolve().parent.parent
 SERVER_PORT = 8470
 HTTPS_PORT = 8471
+# On this computer only. Not the 8095 of the analyzer's own settings: it lies in the ports left to other software.
+ANALYZER_PORT = 8472
 # Ports other software of the same machine listens on (HYDRA-UMC, A.R.M.O.R., NEXUSWAVE and the usual web and broker ports).
-TAKEN_PORTS = frozenset({80, 443, 1883, 3000, 4840, 5000, 8000, 8081, 8443, 8883, 50090, 50114, SERVER_PORT}
+TAKEN_PORTS = frozenset({80, 443, 1883, 3000, 4840, 5000, 8000, 8081, 8443, 8883, 50090, 50114, SERVER_PORT, ANALYZER_PORT}
                         | set(range(8090, 8117)) | set(range(18080, 18091)) | {18190, 18443, 18444, 18543, 18883})
 NAME = re.compile(r"synwave-(server|studio)-((?:[0-9]{1,6}\.){2,3}[0-9]{1,6})\.tgz")
 REQUIRED = {"server": "dist/server.mjs", "studio": "dist/index.html"}
+# The analyzer is optional: a pure Python wheel, unpacked as it is (no pip), run with the Python and NumPy of the system.
+WHEEL = re.compile(r"synwave_analyzer-((?:[0-9]{1,6}\.){2,3}[0-9]{1,6})-py3-none-any\.whl")
+ANALYZER_FILES = ("synwave_analyzer/__main__.py", "synwave_analyzer/receiver.json")
+COMPONENTS = ("server", "studio", "analyzer")
+PYTHON = "/usr/bin/python3"
+ANALYZER_UNIT = "etc/systemd/system/synwave-analyzer.service"
+ANALYZER_SETTINGS = "etc/synwave/analyzer.json"
+ANALYZER_OFF = "etc/synwave/analyzer.off"
+ANALYZER_URL = f"http://127.0.0.1:{ANALYZER_PORT}"
 # (file in this repository, place on the machine, mode)
 UNITS = (
     ("systemd/synwave-server.service", "etc/systemd/system/synwave-server.service", 0o644),
@@ -52,6 +67,7 @@ UNITS = (
     ("systemd/synwave-update.service", "etc/systemd/system/synwave-update.service", 0o644),
     ("systemd/synwave-update.path", "etc/systemd/system/synwave-update.path", 0o644),
     ("systemd/synwave-web.service", "etc/systemd/system/synwave-web.service", 0o644),
+    ("systemd/synwave-analyzer.service", ANALYZER_UNIT, 0o644),
     ("tools/synwave_web.mjs", "opt/synwave/web/synwave_web.mjs", 0o644),
     ("tools/synwave_ready.mjs", "opt/synwave/web/synwave_ready.mjs", 0o644),
 )
@@ -162,9 +178,37 @@ def members(archive: bytes) -> list[tuple[str, bytes]]:
     return found
 
 
+def wheel_members(archive: bytes) -> list[tuple[str, bytes]]:
+    """The files of a wheel, under the same rules as those of a package."""
+    found: list[tuple[str, bytes]] = []
+    total = 0
+    try:
+        with zipfile.ZipFile(io.BytesIO(archive)) as wheel:
+            for info in wheel.infolist():
+                if info.is_dir():
+                    continue
+                path = PurePosixPath(info.filename)
+                if path.is_absolute() or ".." in path.parts or not re.fullmatch(r"[A-Za-z0-9._@+/-]{1,255}", info.filename):
+                    raise Refused(f"unsafe entry in the package: {info.filename!r}")
+                total += info.file_size
+                if total > UNPACKED_MAX or len(found) >= 5000:
+                    raise Refused("the package is too large")
+                found.append((info.filename, wheel.read(info)))
+    except (zipfile.BadZipFile, OSError, EOFError) as error:
+        raise Refused(f"the package is not a readable wheel ({error.__class__.__name__})") from error
+    return found
+
+
+def wheels(folder: Path) -> list[tuple[str, Path]]:
+    return [(match.group(1), path) for path in folder.iterdir() if (match := WHEEL.fullmatch(path.name))]
+
+
 def read_package(folder: Path, component: str, public_key: str) -> dict:
     """The newest signed package of one component, fully checked."""
-    found = [(match.group(2), path) for path in folder.iterdir() if (match := NAME.fullmatch(path.name)) and match.group(1) == component]
+    if component == "analyzer":
+        found = wheels(folder)
+    else:
+        found = [(match.group(2), path) for path in folder.iterdir() if (match := NAME.fullmatch(path.name)) and match.group(1) == component]
     if not found:
         raise Refused(f"no synwave-{component}-X.Y.Z.tgz in {folder}")
     version, path = max(found, key=lambda item: version_key(item[0]))
@@ -179,10 +223,11 @@ def read_package(folder: Path, component: str, public_key: str) -> dict:
     if not re.fullmatch(r"[0-9a-f]{128}", signature) or not signature_ok(
             public_key, f"synwave-pkg/1|{component}|{version}|{digest}".encode(), bytes.fromhex(signature)):
         raise Refused(f"the signature of {path.name} is not right")
-    files = members(archive)
+    files = wheel_members(archive) if component == "analyzer" else members(archive)
     names = {name for name, _ in files}
-    if REQUIRED[component] not in names:
-        raise Refused(f"{path.name} lacks {REQUIRED[component]}")
+    for wanted in ANALYZER_FILES if component == "analyzer" else (REQUIRED[component],):
+        if wanted not in names:
+            raise Refused(f"{path.name} lacks {wanted}")
     if component == "server":
         try:
             stated = json.loads(dict(files)["package.json"])["version"]
@@ -221,6 +266,9 @@ class Installer:
         # Where npm and node are run from; differs from node() only while a new own Node.js is not switched in yet.
         self.tool_node: str | None = None
         self.new_node: str | None = None
+        # Whether this run leaves the analyzer running, and why it cannot be installed here.
+        self.analyzer = False
+        self.analyzer_note: str | None = None
         # A root other than / is a staging tree: files are written, no command of the system is run.
         self.live = self.root == Path(self.root.anchor) and os.name == "posix"
 
@@ -327,6 +375,12 @@ class Installer:
             raise Refused(f"{o.packages} is not a folder")
         packages = [read_package(Path(o.packages), component, o.public_key) for component in ("server", "studio")]
         known = self.installed()
+        if wheels(Path(o.packages)):
+            wheel = read_package(Path(o.packages), "analyzer", o.public_key)
+            self.analyzer_note = self.analyzer_missing("analyzer" in known)
+            if self.analyzer_note is None:
+                packages.append(wheel)
+        self.analyzer = ("analyzer" in known or any(p["component"] == "analyzer" for p in packages)) and not self.at(ANALYZER_OFF).exists()
         for package in packages:
             entry = known.get(package["component"])
             package["keep"] = bool(entry) and entry["version"] == package["version"]
@@ -335,6 +389,20 @@ class Installer:
         if self.live:
             self.check_machine()
         return packages
+
+    def analyzer_missing(self, installed: bool) -> str | None:
+        """Why the analyzer cannot be installed here. It never stops the installation of the rest."""
+        if not self.live or installed:
+            return None
+        if not Path(PYTHON).is_file() or run([PYTHON, "-c", "import numpy"]).returncode != 0:
+            return "NumPy for the Python of the system is needed: sudo apt install python3-numpy"
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            try:
+                probe.bind(("127.0.0.1", ANALYZER_PORT))
+            except OSError:
+                return f"127.0.0.1:{ANALYZER_PORT} is not free"
+        return None
 
     def node_runs(self, program: str) -> None:
         try:
@@ -407,6 +475,13 @@ class Installer:
                 text = text + ("" if not text or text.endswith("\n") else "\n") + f"{key}={value}\n"
             elif not found.group(1) or (key == "SYNWAVE_TRUST_PROXY" and self.options.https):
                 text = text[:found.start()] + f"{key}={value}" + text[found.end():]
+        # The analyzer of this machine; an address already given (another analyzer) is kept.
+        if self.analyzer:
+            found = re.search(r"^SYNWAVE_ANALYZER_URL=(.*)$", text, flags=re.MULTILINE)
+            if found is None:
+                text = text + ("" if not text or text.endswith("\n") else "\n") + f"SYNWAVE_ANALYZER_URL={ANALYZER_URL}\n"
+            elif not found.group(1).strip():
+                text = text[:found.start()] + f"SYNWAVE_ANALYZER_URL={ANALYZER_URL}" + text[found.end():]
         # Studio opens its live channel from this origin, so with --https the server has to know it.
         allowed = re.search(r"^SYNWAVE_ALLOWED_ORIGINS=(.*)$", text, flags=re.MULTILINE)
         if self.options.https and allowed:
@@ -423,10 +498,18 @@ class Installer:
             state = "already installed, kept" if package["keep"] else "signature and checksum verified"
             lines.append(f"{package['component']} {package['version']} from {package['name']} ({state})")
         lines.append(f"Node.js: {self.node()} (the system's own is not changed)")
+        if self.analyzer_note:
+            lines.append(f"the RF analyzer is left out: {self.analyzer_note}")
+        elif self.analyzer:
+            lines.append(f"RF analyzer IN SIMULATION on 127.0.0.1:{ANALYZER_PORT} (synthetic signal, receive only), and the server "
+                         "pointed at it; manage_cm5.py analyzer off switches it off")
+        elif self.at(ANALYZER_OFF).exists():
+            lines.append("the RF analyzer stays switched off (manage_cm5.py analyzer on)")
         if self.new_node:
             lines.append(f"unpack {self.new_node} into /opt/synwave/{self.new_node}, for SYNWAVE alone")
         lines.append("programs under /opt/synwave (releases/, with the links server and studio)")
-        lines += [f"write /{place}" for _, place, _ in UNITS]
+        with_analyzer = "analyzer" in self.installed() or any(p["component"] == "analyzer" for p in packages)
+        lines += [f"write /{place}" for _, place, _ in UNITS if with_analyzer or place != ANALYZER_UNIT]
         for name in SETTINGS:
             path = self.at(f"etc/synwave/{name}")
             if not path.exists():
@@ -529,14 +612,15 @@ class Installer:
     def remember_state(self, known: dict) -> None:
         """What an upgrade is about to change, on disk before the first change."""
         files: dict[str, object] = {}
-        kept = [place for _, place, _ in UNITS] + [AGENT, CERTIFICATE, KEY] + [f"etc/synwave/{name}" for name in SETTINGS]
+        kept = [place for _, place, _ in UNITS] + [AGENT, CERTIFICATE, KEY, ANALYZER_SETTINGS]
+        kept += [f"etc/synwave/{name}" for name in SETTINGS]
         for place in kept:
             path = self.at(place)
             if path.is_symlink():
                 files[place] = {"link": os.readlink(path)}
             else:
                 files[place] = base64.b64encode(path.read_bytes()).decode("ascii") if path.is_file() else None
-        running = [unit for unit in ("synwave-server.service", "synwave-web.service")
+        running = [unit for unit in ("synwave-server.service", "synwave-web.service", "synwave-analyzer.service")
                    if self.live and run(["systemctl", "is-active", "--quiet", unit]).returncode == 0]
         state = {"installed": known, "files": files, "node": self.node_link(), "running": running}
         self.write(self.at(JOURNAL), json.dumps(state).encode(), 0o600)
@@ -583,6 +667,11 @@ class Installer:
             self.point(component, entry["folder"])
         if state["node"]:
             self.switch("node", state["node"])
+        # An analyzer this upgrade brought: stopped and forgotten while its unit file is still there.
+        if state["files"].get(ANALYZER_UNIT, "") is None and self.at(ANALYZER_UNIT).is_file():
+            self.command(["systemctl", "disable", "--now", "synwave-analyzer.service"])
+        if "analyzer" not in state["installed"] and self.at("opt/synwave/analyzer").is_symlink():
+            self.at("opt/synwave/analyzer").unlink()
         for place, data in state["files"].items():
             if data is None:
                 self.at(place).unlink(missing_ok=True)
@@ -596,10 +685,10 @@ class Installer:
         if with_data and state.get("data"):
             self.command(["systemctl", "stop", "synwave-server.service"])
             self.restore_copy()
-        for unit in ("synwave-server.service", "synwave-web.service"):
+        for unit in ("synwave-server.service", "synwave-web.service", "synwave-analyzer.service"):
             if unit in state["running"]:
                 self.restart(unit)
-            else:
+            elif unit != "synwave-analyzer.service":
                 self.command(["systemctl", "stop", unit])
         self.at(JOURNAL).unlink()
         return True
@@ -710,8 +799,10 @@ class Installer:
         if self.new_node:
             self.switch("node", self.new_node)
             self.tool_node = None
+        with_analyzer = "analyzer" in known or any(p["component"] == "analyzer" for p in packages)
         for source, place, mode in UNITS:
-            self.write(self.at(place), self.unit_text(source), mode)
+            if with_analyzer or place != ANALYZER_UNIT:
+                self.write(self.at(place), self.unit_text(source), mode)
         for name in SETTINGS:
             path = self.at(f"etc/synwave/{name}")
             if not path.exists():
@@ -725,6 +816,7 @@ class Installer:
         if self.server_keys(text) != text:
             self.write(current, self.server_keys(text).encode(), 0o644)
         self.first_administrator()
+        self.analyzer_settings(packages)
         for package, folder in fresh:
             component = package["component"]
             agent = dict(package["files"]).get("dist/update-agent.mjs")
@@ -739,6 +831,8 @@ class Installer:
         # The list of versions is written last: a run that is cut before leaves the old one.
         record = json.dumps(known).encode()
         self.command(["systemctl", "daemon-reload"])
+        if self.analyzer and (self.options.start or self.options.https):
+            self.start_analyzer(known["analyzer"]["version"])
         if self.options.start or self.options.https:
             self.command(["systemctl", "enable", "synwave-server.service"])
             self.restart("synwave-server.service")
@@ -754,6 +848,49 @@ class Installer:
                 self.write(self.at(INSTALLED), record, 0o644)
                 raise Refused("Studio over HTTPS does not answer: see journalctl -u synwave-web")
         self.write(self.at(INSTALLED), record, 0o644)
+
+    def analyzer_settings(self, packages: list[dict]) -> None:
+        """The settings of the analyzer, made once from the ones it ships, with the port of this installation."""
+        path = self.at(ANALYZER_SETTINGS)
+        package = next((p for p in packages if p["component"] == "analyzer"), None)
+        if path.exists() or package is None:
+            return
+        try:
+            settings = json.loads(dict(package["files"])["synwave_analyzer/receiver.json"])
+            settings.update(listen_host="127.0.0.1", listen_port=ANALYZER_PORT)
+        except (ValueError, AttributeError) as error:
+            raise Refused(f"{package['name']} has no readable settings") from error
+        self.write(path, (json.dumps(settings, indent=2) + "\n").encode(), 0o644)
+
+    def analyzer_port(self) -> int:
+        try:
+            return int(json.loads(self.at(ANALYZER_SETTINGS).read_text(encoding="utf-8"))["listen_port"])
+        except (OSError, ValueError, KeyError, TypeError):
+            return ANALYZER_PORT
+
+    def start_analyzer(self, version: str) -> None:
+        """Enables and starts it. An analyzer that does not answer is said, and leaves the rest of SYNWAVE as it is."""
+        try:
+            self.command(["systemctl", "enable", "synwave-analyzer.service"])
+            self.restart("synwave-analyzer.service")
+        except Refused as error:
+            print(f"[synwave] WARNING: the RF analyzer did not start ({error}): see journalctl -u synwave-analyzer")
+            return
+        if not self.analyzer_healthy(version):
+            print("[synwave] WARNING: the RF analyzer does not answer: see journalctl -u synwave-analyzer")
+
+    def analyzer_healthy(self, version: str) -> bool:
+        if not self.live:
+            return True
+        for _ in range(30):
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{self.analyzer_port()}/api/health", timeout=2) as answer:
+                    if json.load(answer).get("version") == version:
+                        return True
+            except (OSError, ValueError):
+                pass
+            time.sleep(1)
+        return False
 
     def healthy(self, version: str) -> bool:
         if not self.live:

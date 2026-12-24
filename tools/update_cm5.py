@@ -14,7 +14,7 @@ Without --apply it downloads and prints the plan and changes nothing on the mach
 SYNWAVE-STUDIO and the installer (SYNWAVE-OS) from their latest releases, not from the main branch, and on a first
 installation the latest Node.js 22 (checked against its SHASUMS256.txt). The installer of that release does the work: it
 verifies the signature of each package with the key below and puts the previous installation back when the new one does
-not answer. After --apply the checks run by themselves. Nothing here can make the equipment transmit.
+not answer. The RF analyzer comes with them when its latest release carries a signed wheel: it runs in simulation. After --apply the checks run by themselves. Nothing here can make the equipment transmit.
 """
 from __future__ import annotations
 
@@ -41,6 +41,9 @@ SERVER_PORT = 8470
 HTTPS_PORT = 8471
 INSTALLED = "/var/lib/synwave-update/installed.json"
 WEB_ENV = "/etc/synwave/web.env"
+ANALYZER_SETTINGS = "/etc/synwave/analyzer.json"
+ANALYZER_OFF = "/etc/synwave/analyzer.off"
+ANALYZER_PORT = 8472
 CERTIFICATE = "/etc/synwave/tls/server.crt"
 SERVER_UNIT = "/etc/systemd/system/synwave-server.service"
 
@@ -95,7 +98,26 @@ def get_packages(work: Path) -> Path:
                 raise Stop(f"the release {version} of SYNWAVE-{component.upper()} has no {wanted}")
             download(assets[wanted], folder / wanted)
         say(f"{component} {version} downloaded")
+    get_analyzer(folder)
     return folder
+
+
+def get_analyzer(folder: Path) -> None:
+    """The signed wheel of the latest release of the analyzer. A release without one only leaves the analyzer out."""
+    try:
+        tag, assets = latest("SYNWAVE-RF-ANALYZER")
+    except Stop as error:
+        say(f"the RF analyzer is left out: {error}")
+        return
+    name = f"synwave_analyzer-{tag[1:]}-py3-none-any.whl"
+    wanted = (name, name + ".sha256", name + ".sig")
+    if any(item not in assets for item in wanted):
+        say(f"the RF analyzer is left out: SYNWAVE-RF-ANALYZER {tag[1:]} has no signed package yet "
+            "(run this again when a later release is out)")
+        return
+    for item in wanted:
+        download(assets[item], folder / item)
+    say(f"analyzer {tag[1:]} downloaded")
 
 
 def get_installer(work: Path) -> Path:
@@ -224,9 +246,33 @@ def checks() -> list[tuple[bool, str]]:
     add(status == 200 and b"<!doctype html" in body.lower(), f"Studio answers: {status or 'no answer'}")
     status, _ = answer(f"{base}/api/v1/telemetry", context)
     add(status == 401, f"reading without signing in is refused: {status or 'no answer'}")
+    if "analyzer" in installed:
+        for good, text in analyzer_checks(installed["analyzer"]["version"]):
+            add(good, text)
     if host.startswith("127."):
         add(True, "note: HTTPS listens on this machine only (--lan opens it to the network)")
     return results
+
+
+def analyzer_checks(version: str) -> list[tuple[bool, str]]:
+    if Path(ANALYZER_OFF).is_file():
+        return [(True, "note: the RF analyzer is switched off (manage_cm5.py analyzer on)")]
+    state = subprocess.run(["systemctl", "is-active", "synwave-analyzer.service"], capture_output=True, text=True,
+                           check=False).stdout.strip()
+    try:
+        port = int(json.loads(read(ANALYZER_SETTINGS))["listen_port"])
+    except (ValueError, KeyError, TypeError):
+        port = ANALYZER_PORT
+    status, body = answer(f"http://127.0.0.1:{port}/api/health")
+    _, reading = answer(f"http://127.0.0.1:{port}/api/v1/analyzer")
+    try:
+        health, summary = json.loads(body), json.loads(reading)
+    except ValueError:
+        health, summary = {}, {}
+    return [(state == "active", f"service synwave-analyzer.service: {state or 'unknown'}"),
+            (status == 200 and health.get("version") == version, f"RF analyzer health: {health.get('version')}"),
+            # None before the first block is measured.
+            (summary.get("simulated", False) in (True, None), "RF analyzer in simulation")]
 
 
 def check_and_report() -> bool:

@@ -16,9 +16,9 @@ SYNWAVE-SERVER and SYNWAVE-STUDIO on a Raspberry Pi CM5 with Debian trixie (arm6
 | Settings, certificate, users file | `/etc/synwave` |
 | State, users, alarms, audit | `/var/lib/synwave/data` |
 | Version list, upgrade journal | `/var/lib/synwave-update` |
-| Services | `synwave-server`, `synwave-web`, `synwave-update` (off) |
+| Services | `synwave-server`, `synwave-web`, `synwave-analyzer` (simulation), `synwave-update` (off) |
 | Users | one per service, made by systemd (`DynamicUser`); none is added to `/etc/passwd` unless you ask for fixed users (below) |
-| Ports | `127.0.0.1:8470` (server), `8471` (Studio over HTTPS) |
+| Ports | `127.0.0.1:8470` (server), `8471` (Studio over HTTPS), `127.0.0.1:8472` (RF analyzer) |
 
 ## Which steps need sudo
 
@@ -52,6 +52,17 @@ Without `--apply` it only prints the plan. `--lan` opens Studio (port 8471) to t
 ```bash
 sudo python3 "$d/tools/update_cm5.py" --rollback --apply   # back to the version before
 python3 "$d/tools/update_cm5.py" --check                   # only check, changes nothing
+```
+
+## RF analyzer (simulation)
+
+When the folder of packages holds the signed wheel of SYNWAVE-RF-ANALYZER (`synwave_analyzer-X.Y.Z-py3-none-any.whl` with its `.sha256` and `.sig`, written by `SYNWAVE-SERVER/tools/sign_package.mjs`), the installer adds the service `synwave-analyzer` and sets `SYNWAVE_ANALYZER_URL=http://127.0.0.1:8472` in `/etc/synwave/synwave.env`. The one command downloads it by itself when the latest release of the analyzer is signed, and says so when it is not. It needs NumPy of the system (`sudo apt install python3-numpy`); without it the rest is installed and the analyzer is left out.
+
+It runs **in simulation**: a synthetic signal, receive only, and every answer marked as simulated, also in Studio. It listens on this computer only and needs no receiver. Its settings are in `/etc/synwave/analyzer.json` (restart `synwave-analyzer` after a change; for the simulated DAB multiplex use a frequency of band III, `sample_rate_hz` 2048000, `tune_offset_hz` 0 and `channel_width_hz` 1536000). To switch it off, which upgrades keep, and on again:
+
+```bash
+sudo python3 SYNWAVE-OS/tools/manage_cm5.py analyzer off --apply
+sudo python3 SYNWAVE-OS/tools/manage_cm5.py analyzer on --apply
 ```
 
 On a first installation read the token of the first administrator, create your user in Studio and delete the file (step 4 below). The sections below do the same by hand.

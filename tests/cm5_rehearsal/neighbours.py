@@ -5,7 +5,7 @@
 import signal
 import socket
 
-PORTS = (80, 443, 1883, 8443, 18080, 18081, 18090, 18883)
+PORTS = (80, 443, 1883, 8095, 8443, 18080, 18081, 18090, 18883)
 
 held = []
 for port in PORTS:

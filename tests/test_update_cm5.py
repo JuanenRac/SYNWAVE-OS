@@ -16,7 +16,7 @@ import update_cm5  # noqa: E402
 
 def release(repository: str) -> tuple[str, dict[str, str]]:
     component = repository.split("-")[1].lower()
-    name = f"synwave-{component}-1.2.3.tgz"
+    name = "synwave_analyzer-1.2.3-py3-none-any.whl" if component == "rf" else f"synwave-{component}-1.2.3.tgz"
     return "v1.2.3", {wanted: "address/" + wanted for wanted in (name, name + ".sha256", name + ".sig")}
 
 
@@ -26,7 +26,17 @@ class UpdateTest(unittest.TestCase):
                 mock.patch.object(update_cm5, "fetch", lambda url: url.encode()), contextlib.redirect_stdout(io.StringIO()):
             found = update_cm5.get_packages(Path(folder))
             self.assertEqual(found.name, "packages-1.2.3-1.2.3")
-            self.assertEqual(len(list(found.iterdir())), 6)
+            self.assertEqual(len(list(found.iterdir())), 9)
+
+    def test_an_analyzer_release_without_signature_is_left_out(self) -> None:
+        def unsigned(repository: str) -> tuple[str, dict[str, str]]:
+            return ("v1.2.3", {}) if repository.endswith("ANALYZER") else release(repository)
+
+        out = io.StringIO()
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(update_cm5, "latest", unsigned), \
+                mock.patch.object(update_cm5, "fetch", lambda url: url.encode()), contextlib.redirect_stdout(out):
+            self.assertEqual(len(list(update_cm5.get_packages(Path(folder)).iterdir())), 6)
+        self.assertIn("left out", out.getvalue())
 
     def test_a_release_without_signature_is_refused(self) -> None:
         with tempfile.TemporaryDirectory() as folder, \

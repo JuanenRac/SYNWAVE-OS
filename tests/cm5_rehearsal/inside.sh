@@ -16,7 +16,7 @@ nex=https://nexuswave.test:18543
 synca=/etc/synwave/tls/server.crt
 nexca=/opt/nexuswave/etc/tls/server.crt
 password="rehearsal-$(cat /etc/machine-id)"
-services="synwave-server synwave-web nexuswave-server nexuswave-web nexuswave-maintenance neighbours"
+services="synwave-server synwave-web synwave-analyzer nexuswave-server nexuswave-web nexuswave-maintenance neighbours"
 
 step() { printf '\n=== %s\n' "$*"; }
 die() { echo "FAILED: $*" >&2; exit 1; }
@@ -45,18 +45,19 @@ all_active() {
 
 check_ports() {
   ss -ltnp
-  for address in 127.0.0.1:8470 127.0.0.1:18190 0.0.0.0:8471 0.0.0.0:18543; do
+  for address in 127.0.0.1:8470 127.0.0.1:8472 127.0.0.1:18190 0.0.0.0:8471 0.0.0.0:18543; do
     ss -ltnH | awk '{print $4}' | grep -qx "$address" || die "nothing listens on $address"
   done
-  for port in 80 443 1883 8443 18080 18081 18090 18883; do
+  for port in 80 443 1883 8095 8443 18080 18081 18090 18883; do
     ss -ltnpH "sport = :$port" | grep -q python3 || die "port $port left its owner"
   done
 }
 
 check_nodes() {
-  for unit in synwave-server synwave-web nexuswave-server nexuswave-web nexuswave-maintenance; do
+  for unit in synwave-server synwave-web synwave-analyzer nexuswave-server nexuswave-web nexuswave-maintenance; do
     pid="$(systemctl show -p MainPID --value "$unit")"
     case "$unit" in
+      synwave-analyzer) expected="$(readlink -f /usr/bin/python3)" ;;
       synwave-*) expected="$(readlink -f "$own")" ;;
       *) expected="$node" ;;
     esac
@@ -114,6 +115,32 @@ manage_synwave() { python3 /work/tools/manage_cm5.py "$@"; }
 # A restarted service needs a moment to listen.
 health_version() { curl -fsS --retry 30 --retry-delay 1 --retry-all-errors --cacert "$synca" "$syn/api/health" | jq -er .version; }
 
+# The analyzer as the server offers it to a signed in person: there, answering and marked as simulated.
+syn_analyzer() {
+  curl -fsS --cacert "$synca" -H "authorization: Bearer $(syn_login)" "$syn/api/v1/analyzer$1"
+}
+check_analyzer() {
+  for _ in $(seq 1 60); do
+    [ "$(syn_analyzer '' | jq -r .data.link)" = ok ] && [ "$(syn_analyzer '' | jq -r .data.reading.state)" = ok ] && break
+    sleep 1
+  done
+  syn_analyzer '' | jq -e '.data.enabled and .data.link == "ok" and .data.reading.simulated == true and (.data.reading.signals | length > 0)' >/dev/null \
+    || die "the analyzer is not offered by the server: $(syn_analyzer '')"
+  syn_analyzer /spectrum | jq -e '.data.reading.simulated == true and (.data.reading.spectrum.max_hold | length > 0)' >/dev/null \
+    || die "no spectrum with max hold"
+}
+check_analyzer_switch() {
+  step "the analyzer is switched off, stays off on an upgrade and comes back"
+  manage_synwave analyzer off --apply
+  is "$(systemctl is-active synwave-analyzer || true)" inactive "analyzer switched off"
+  is "$(syn_analyzer '' | jq -r .data.enabled)" false "the server without the analyzer"
+  install_synwave --apply --https
+  is "$(systemctl is-active synwave-analyzer || true)" inactive "analyzer after an upgrade"
+  manage_synwave analyzer on --apply
+  all_active
+  check_analyzer
+}
+
 # The fingerprint a screen is paired with: read without root, equal to the one of the certificate, joined in one line.
 shown_fingerprint() {
   runuser -u nobody -- python3 /work/tools/manage_cm5.py fingerprint > /tmp/fingerprint.log
@@ -148,6 +175,8 @@ check_lifecycle() {
   check_sessions
   check_fingerprint
 
+  check_analyzer_switch
+
   step "backup of settings and state, loss, restore"
   systemctl stop synwave-server
   python3 /packages/synwave/backup_machine.py create /root/synwave-all.tgz --data
@@ -161,7 +190,7 @@ check_lifecycle() {
   manage_synwave uninstall --apply
   [ ! -e /opt/synwave ] || die "/opt/synwave is still there"
   is "$(find /etc/systemd/system -name 'synwave-*' | wc -l)" 0 "units left"
-  for port in 8470 8471; do ! ss -ltnH "sport = :$port" | grep -q . || die "port $port still listens"; done
+  for port in 8470 8471 8472; do ! ss -ltnH "sport = :$port" | grep -q . || die "port $port still listens"; done
   for unit in nexuswave-server nexuswave-web nexuswave-maintenance neighbours; do
     systemctl is-active --quiet "$unit" || die "$unit stopped with the uninstall of SYNWAVE"
   done
@@ -192,6 +221,7 @@ if [ "${1:-}" = rebooted ]; then
   check_nodes
   check_login_is_needed
   check_sessions
+  check_analyzer
   [ "$(kept)" = "$(cat /root/kept)" ] || die "settings or certificates changed"
   check_fingerprint
   echo "REHEARSAL=PASS (after restart)"
@@ -210,9 +240,9 @@ systemctl is-active --quiet neighbours || die "the stand-in of the other softwar
 
 step "SYNWAVE packages signed with a key of this run"
 openssl genpkey -algorithm ed25519 -out /root/rehearsal-key.pem
-cp /packages/synwave/*.tgz /root/
-mkdir -p /root/synwave && mv /root/synwave-*.tgz /root/synwave/
-public="$("$node" /packages/synwave/sign_package.mjs --key /root/rehearsal-key.pem /root/synwave/*.tgz | sed -n 's/^public key: //p')"
+cp /packages/synwave/*.tgz /packages/synwave/*.whl /root/
+mkdir -p /root/synwave && mv /root/synwave-*.tgz /root/synwave_analyzer-*.whl /root/synwave/
+public="$("$node" /packages/synwave/sign_package.mjs --key /root/rehearsal-key.pem /root/synwave/*.tgz /root/synwave/*.whl | sed -n 's/^public key: //p')"
 echo "$public" > /root/public
 
 # Two newer server packages for later: one that stops at once and one that only carries another version number.
@@ -290,6 +320,7 @@ is "$(status --cacert "$synca" -H "authorization: Bearer $syntoken" -H 'content-
 is "$(status --cacert "$nexca" -H "authorization: Bearer $nextoken" -H 'content-type: application/json' \
   -d "{\"name\":\"rehearsal\",\"role\":\"admin\",\"password\":\"$password\"}" "$nex/api/v1/users")" 201 "NEXUSWAVE first account"
 check_sessions
+check_analyzer
 check_fingerprint
 shown_fingerprint > /root/fingerprint
 

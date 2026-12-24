@@ -8,10 +8,11 @@
 
     python3 tools/manage_cm5.py verify --packages <folder> --public-key <64 hex digits>     # no root, changes nothing
     python3 tools/manage_cm5.py fingerprint                                                 # no root, changes nothing
-    sudo python3 tools/manage_cm5.py rollback [--component server|studio] --apply
+    sudo python3 tools/manage_cm5.py rollback [--component server|studio|analyzer] --apply
+    sudo python3 tools/manage_cm5.py analyzer off|on --apply                                 # the RF analyzer (simulation)
     sudo python3 tools/manage_cm5.py uninstall [--purge] --apply
 
-Without --apply, rollback and uninstall only print what they would do. Uninstall removes the programs, the own Node.js
+Without --apply, rollback, analyzer and uninstall only print what they would do. Uninstall removes the programs, the own Node.js
 and the synwave-* units; settings, certificate, users and state stay unless --purge is given. Nothing outside the folders
 and units of SYNWAVE is touched.
 """
@@ -20,6 +21,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import ssl
 import sys
@@ -27,9 +29,11 @@ from pathlib import Path
 
 import install_cm5
 import system_cm5
-from install_cm5 import INSTALLED, JOURNAL, REQUIRED, Installer, Refused
+from install_cm5 import (ANALYZER_OFF, ANALYZER_UNIT, ANALYZER_URL, COMPONENTS, INSTALLED, JOURNAL, REQUIRED,
+                         Installer, Refused)
 
-SERVICES = ("synwave-update.path", "synwave-web.service", "synwave-server.service", "synwave-update.service")
+SERVICES = ("synwave-update.path", "synwave-web.service", "synwave-server.service", "synwave-update.service",
+            "synwave-analyzer.service")
 DROP_INS = "etc/systemd/system/synwave-server.service.d"
 PROGRAMS = ("opt/synwave", "var/lib/synwave-update")
 # With DynamicUser the state lives in private/ and var/lib/synwave is a link to it.
@@ -50,7 +54,7 @@ def verify(folder: Path, public_key: str) -> list[str]:
     if not folder.is_dir():
         raise Refused(f"{folder} is not a folder")
     lines = []
-    for component in REQUIRED:
+    for component in [*REQUIRED, *(["analyzer"] if install_cm5.wheels(folder) else [])]:
         package = install_cm5.read_package(folder, component, public_key)
         lines.append(f"{package['name']}: checksum, signature and content are right")
     return lines
@@ -95,7 +99,7 @@ def rollback(installer: Installer, component: str | None, apply: bool) -> list[s
     if installer.at(JOURNAL).is_file():
         raise Refused("a cut installation is waiting: run install_cm5.py --apply first")
     known = installer.installed()
-    wanted = [component] if component else list(REQUIRED)
+    wanted = [component] if component else list(COMPONENTS)
     steps = {}
     for name in wanted:
         previous = known.get(name, {}).get("previous")
@@ -122,8 +126,43 @@ def rollback(installer: Installer, component: str | None, apply: bool) -> list[s
             installer.restart("synwave-server.service")
             raise Refused("the previous server does not answer: the current one stays")
     installer.write(installer.at(INSTALLED), json.dumps(known).encode(), 0o644)
+    if "analyzer" in steps and not installer.at(ANALYZER_OFF).exists():
+        installer.analyzer = True
+        installer.start_analyzer(steps["analyzer"]["version"])
     if "server" in steps and installer.at(install_cm5.STATE_COPY).is_dir():
         lines.append(f"the state was not changed; its copy from before an upgrade is in /{install_cm5.STATE_COPY}")
+    return lines
+
+
+def analyzer(installer: Installer, on: bool, apply: bool) -> list[str]:
+    """Switches the RF analyzer of this machine off or on again. An upgrade keeps what was chosen here."""
+    version = installer.installed().get("analyzer", {}).get("version")
+    if version is None or not installer.at(ANALYZER_UNIT).is_file():
+        raise Refused("the RF analyzer is not installed here")
+    lines = (["enable and start synwave-analyzer (IN SIMULATION)", "point the server at it"] if on else
+             ["stop and disable synwave-analyzer; upgrades keep it off", "the server stops asking it"])
+    if not apply:
+        return lines
+    need_root(installer)
+    path = installer.at("etc/synwave/synwave.env")
+    text = path.read_text(encoding="utf-8")
+    if on:
+        installer.at(ANALYZER_OFF).unlink(missing_ok=True)
+        installer.analyzer = True
+        found = re.search(r"^SYNWAVE_ANALYZER_URL=(.*)$", text, flags=re.MULTILINE)
+        if found is None:
+            text = text + ("" if not text or text.endswith("\n") else "\n") + f"SYNWAVE_ANALYZER_URL={ANALYZER_URL}\n"
+        elif not found.group(1).strip():
+            text = text[:found.start()] + f"SYNWAVE_ANALYZER_URL={ANALYZER_URL}" + text[found.end():]
+        installer.start_analyzer(version)
+    else:
+        installer.write(installer.at(ANALYZER_OFF), b"switched off with manage_cm5.py analyzer off\n", 0o644)
+        installer.command(["systemctl", "disable", "--now", "synwave-analyzer.service"])
+        # The address of another analyzer stays.
+        text = re.sub(rf"^SYNWAVE_ANALYZER_URL={re.escape(ANALYZER_URL)}$", "SYNWAVE_ANALYZER_URL=", text, flags=re.MULTILINE)
+    installer.write(path, text.encode(), 0o644)
+    if installer.live and install_cm5.run(["systemctl", "is-active", "--quiet", "synwave-server.service"]).returncode == 0:
+        installer.restart("synwave-server.service")
     return lines
 
 
@@ -191,10 +230,12 @@ def main(arguments: list[str] | None = None) -> int:
     show = actions.add_parser("fingerprint", help="show the SHA-256 of the certificate a screen is paired with")
     show.add_argument("--root", default="/", help="read this folder instead of the system")
     back = actions.add_parser("rollback", help="go back to the previous version")
-    back.add_argument("--component", choices=sorted(REQUIRED))
+    back.add_argument("--component", choices=sorted(COMPONENTS))
+    switch = actions.add_parser("analyzer", help="switch the RF analyzer (simulation) off or on again")
+    switch.add_argument("state", choices=("off", "on"))
     remove = actions.add_parser("uninstall", help="remove what the installer put on the machine")
     remove.add_argument("--purge", action="store_true", help="also remove settings, certificate, users and state")
-    for action in (back, remove):
+    for action in (back, remove, switch):
         action.add_argument("--apply", action="store_true", help="do it; without it only the plan is printed")
         action.add_argument("--root", default="/", help="work on this folder instead of the system and run no system command")
     o = parser.parse_args(arguments)
@@ -205,6 +246,8 @@ def main(arguments: list[str] | None = None) -> int:
             lines = fingerprint(machine(o.root))
         elif o.action == "rollback":
             lines = rollback(machine(o.root), o.component, o.apply)
+        elif o.action == "analyzer":
+            lines = analyzer(machine(o.root), o.state == "on", o.apply)
         else:
             lines = uninstall(machine(o.root), o.purge, o.apply)
     except (Refused, OSError) as error:
@@ -212,7 +255,7 @@ def main(arguments: list[str] | None = None) -> int:
         return 1
     for line in lines:
         print(f"[synwave] {line}")
-    if o.action in ("rollback", "uninstall"):
+    if o.action in ("rollback", "analyzer", "uninstall"):
         print("[synwave] done" if o.apply else "[synwave] plan only: nothing was changed (--apply does it)")
     return 0
 
