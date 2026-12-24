@@ -17,7 +17,7 @@ export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-1767225600}"
 packages="$(grep -v '^#' "$here/image_packages.txt" | tr -d '\r' | paste -sd, -)"
 mmdebstrap --mode=root --variant=minbase --include="$packages" \
   --aptopt='APT::Install-Recommends "false"' \
-  --customize-hook='systemctl --root="$1" mask apt-daily.timer apt-daily-upgrade.timer' \
+  --customize-hook='chroot "$1" systemctl mask apt-daily.timer apt-daily-upgrade.timer' \
   trixie "$out/rootfs.tar" \
   "deb http://deb.debian.org/debian trixie main" \
   "deb http://deb.debian.org/debian trixie-updates main" \
