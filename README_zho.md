@@ -32,7 +32,7 @@ GPL-3.0-or-later - see LICENSE
 
 ---
 
-**真实状态:** 本仓库仅为框架。除下列内容外没有任何实现，也未在任何 SYNWAVE 实体硬件上运行过。
+**真实状态:** 本仓库处于初期阶段。仅实现了下列内容，也未在任何 SYNWAVE 实体硬件上运行过。
 
 ---
 
@@ -41,10 +41,11 @@ GPL-3.0-or-later - see LICENSE
 | | |
 |---|---|
 | 版本 | `0.0.2` |
-| 成熟度 | 框架阶段 |
+| 成熟度 | 初期阶段 |
 | 技术栈 | Linux, systemd, Python |
 | 目标环境 | 计算模块 |
 | 许可证 | GPL-3.0-or-later |
+| 测试 | 57 (`unittest`) |
 
 ## 📡 项目简介
 
@@ -92,7 +93,7 @@ sudo python3 tools/install_cm5.py --packages <folder> --public-host <name> --pub
 
 | 项目 | 状态 |
 |---|---|
-| 框架、测试与 CI | 🟡 |
+| 结构、测试与 CI | 🟡 |
 | 功能 | 🟡 |
 | 实体硬件验证 | 🔴 |
 
@@ -163,6 +164,7 @@ python -m unittest discover -s tests -v
 * **[SYNWAVE-STUDIO](https://github.com/JuanenRac/SYNWAVE-STUDIO)** - 用于在电脑上配置和操作 SYNWAVE 的 Web 应用。
 * **[SYNWAVE-HMI](https://github.com/JuanenRac/SYNWAVE-HMI)** - 设备的本地控制台，运行在 ESP32-P4 触摸屏上。
 * **[SYNWAVE-ANDROID](https://github.com/JuanenRac/SYNWAVE-ANDROID)** - 用手机或平板监控和控制 SYNWAVE 的 Android 应用。
+* **[SYNWAVE-IOS](https://github.com/JuanenRac/SYNWAVE-IOS)** - 用于监控和控制 SYNWAVE 的 iPhone 应用，移植自 Android 版。
 * **[SYNWAVE-WATCH-ANDROID](https://github.com/JuanenRac/SYNWAVE-WATCH-ANDROID)** - 在手腕上查看警报和简要状态的 Wear OS 应用。
 * **[SYNWAVE-MEDIA](https://github.com/JuanenRac/SYNWAVE-MEDIA)** - 媒体接入：编码之前的信号源、缓冲、重采样和元数据。
 * **[SYNWAVE-ENCODER](https://github.com/JuanenRac/SYNWAVE-ENCODER)** - SYNWAVE 项目自主开发的编码引擎。

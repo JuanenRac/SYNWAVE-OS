@@ -32,7 +32,7 @@ GPL-3.0-or-later - see LICENSE
 
 ---
 
-**Stato reale:** Questo repository è uno scheletro. Non è implementato nulla oltre a quanto elencato sotto e nulla è stato eseguito su hardware SYNWAVE reale.
+**Stato reale:** Questo repository è in una fase iniziale. È implementato solo quanto elencato sotto e nulla è stato eseguito su hardware SYNWAVE reale.
 
 ---
 
@@ -41,10 +41,11 @@ GPL-3.0-or-later - see LICENSE
 | | |
 |---|---|
 | Versione | `0.0.2` |
-| Maturità | Scheletro |
+| Maturità | Fase iniziale |
 | Tecnologie | Linux, systemd, Python |
 | Destinazione | Modulo di calcolo |
 | Licenza | GPL-3.0-or-later |
+| Test | 57 (`unittest`) |
 
 ## 📡 Che cos'è
 
@@ -92,7 +93,7 @@ Un'unità di servizio per il server con la sua configurazione, le unità dell'ag
 
 | Voce | Stato |
 |---|---|
-| Scheletro, test e CI | 🟡 |
+| Struttura, test e CI | 🟡 |
 | Funzioni | 🟡 |
 | Validazione su hardware reale | 🔴 |
 
@@ -163,6 +164,7 @@ Nulla trasmette per impostazione predefinita. Armare è distinto dal configurare
 * **[SYNWAVE-STUDIO](https://github.com/JuanenRac/SYNWAVE-STUDIO)** - L'applicazione web per configurare e usare SYNWAVE da un computer.
 * **[SYNWAVE-HMI](https://github.com/JuanenRac/SYNWAVE-HMI)** - La console locale dell'apparato, su un display touch ESP32-P4.
 * **[SYNWAVE-ANDROID](https://github.com/JuanenRac/SYNWAVE-ANDROID)** - L'app Android per supervisionare e controllare SYNWAVE da telefono o tablet.
+* **[SYNWAVE-IOS](https://github.com/JuanenRac/SYNWAVE-IOS)** - L'app per iPhone per supervisionare e controllare SYNWAVE, adattamento di quella Android.
 * **[SYNWAVE-WATCH-ANDROID](https://github.com/JuanenRac/SYNWAVE-WATCH-ANDROID)** - L'app Wear OS per avvisi e un breve riepilogo dello stato al polso.
 * **[SYNWAVE-MEDIA](https://github.com/JuanenRac/SYNWAVE-MEDIA)** - Acquisizione dei contenuti: sorgenti, buffer, ricampionamento e metadati prima della codifica.
 * **[SYNWAVE-ENCODER](https://github.com/JuanenRac/SYNWAVE-ENCODER)** - I motori di codifica di SYNWAVE, sviluppati dal progetto.
