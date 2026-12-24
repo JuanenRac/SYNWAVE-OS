@@ -4,6 +4,16 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- `manage_cm5.py fingerprint` shows, without root, the SHA-256 fingerprint of the certificate as SYNWAVE-HMI writes it, checked against the certificate `synwave-web` presents; the installer prints it too. `docs/INSTALL.md` says how to pair a screen.
+- An upgrade copies the state of the server (without the history of the readings) to `/var/lib/synwave-update/data-before-upgrade` before the new version starts, also through the link systemd makes for the state folder, and puts it back when that version does not answer.
+
+### Fixed
+
+- A failed upgrade also puts back the settings files, the certificate and its key; before, only programs, unit files and Node.js came back, so `--tls-cert` or a new HTTPS port stayed.
+- The installer no longer makes a new certificate when only one of the certificate and its key is there, and refuses a `--tls-cert` that does not fit `--tls-key`. A new certificate is written beside and then named.
+
 ### Changed
 
 - The project manifest and the texts of the README files (eight languages) describe what the repository does today in place of calling it a skeleton.

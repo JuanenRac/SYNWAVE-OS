@@ -114,6 +114,17 @@ manage_synwave() { python3 /work/tools/manage_cm5.py "$@"; }
 # A restarted service needs a moment to listen.
 health_version() { curl -fsS --retry 30 --retry-delay 1 --retry-all-errors --cacert "$synca" "$syn/api/health" | jq -er .version; }
 
+# The fingerprint a screen is paired with: read without root, equal to the one of the certificate, joined in one line.
+shown_fingerprint() {
+  runuser -u nobody -- python3 /work/tools/manage_cm5.py fingerprint > /tmp/fingerprint.log
+  grep -q 'the one synwave-web presents now' /tmp/fingerprint.log || die "the fingerprint was not compared with the running service"
+  sed -n 's/^\[synwave\]   //p' /tmp/fingerprint.log | paste -s -d :
+}
+check_fingerprint() {
+  is "$(shown_fingerprint)" "$(openssl x509 -in "$synca" -noout -fingerprint -sha256 | cut -d = -f 2)" "fingerprint of the certificate"
+  [ ! -s /root/fingerprint ] || is "$(shown_fingerprint)" "$(cat /root/fingerprint)" "fingerprint kept"
+}
+
 # An upgrade that does not answer, one that does, the way back, the backup of the state and the uninstall.
 check_lifecycle() {
   public="$(cat /root/public)"
@@ -124,6 +135,10 @@ check_lifecycle() {
   is "$(health_version)" "$old" "version after a failed upgrade"
   all_active
   check_sessions
+  check_fingerprint
+  # The state is behind the link of the dynamic user: the copy taken before the upgrade must hold it.
+  [ -L /var/lib/synwave ] || die "/var/lib/synwave is not the link this check is for"
+  [ -s /var/lib/synwave-update/data-before-upgrade/users.json ] || die "the copy of the state before the upgrade is empty"
 
   step "an upgrade, then the way back"
   packages=/root/next install_synwave --apply --https
@@ -131,6 +146,7 @@ check_lifecycle() {
   manage_synwave rollback --apply
   is "$(health_version)" "$old" "version after rollback"
   check_sessions
+  check_fingerprint
 
   step "backup of settings and state, loss, restore"
   systemctl stop synwave-server
@@ -153,6 +169,7 @@ check_lifecycle() {
   install_synwave --apply --https --https-bind 0.0.0.0 --node-archive "$archive" --node-sha256 "$archive_sha"
   all_active
   check_sessions
+  check_fingerprint
   manage_synwave uninstall --purge --apply
   for path in /opt/synwave /etc/synwave /var/lib/synwave /var/lib/private/synwave /var/lib/synwave-update; do
     [ ! -e "$path" ] || die "$path is still there after --purge"
@@ -176,6 +193,7 @@ if [ "${1:-}" = rebooted ]; then
   check_login_is_needed
   check_sessions
   [ "$(kept)" = "$(cat /root/kept)" ] || die "settings or certificates changed"
+  check_fingerprint
   echo "REHEARSAL=PASS (after restart)"
   exit 0
 fi
@@ -272,6 +290,8 @@ is "$(status --cacert "$synca" -H "authorization: Bearer $syntoken" -H 'content-
 is "$(status --cacert "$nexca" -H "authorization: Bearer $nextoken" -H 'content-type: application/json' \
   -d "{\"name\":\"rehearsal\",\"role\":\"admin\",\"password\":\"$password\"}" "$nex/api/v1/users")" 201 "NEXUSWAVE first account"
 check_sessions
+check_fingerprint
+shown_fingerprint > /root/fingerprint
 
 step "a second run of both installers keeps settings, certificates and accounts"
 kept > /root/kept
@@ -282,6 +302,7 @@ all_active
 check_ports
 check_nodes
 check_sessions
+check_fingerprint
 
 step "journal"
 journalctl -u synwave-server -u synwave-web -u nexuswave-server -u nexuswave-web -u nexuswave-maintenance --no-pager | tail -n 40

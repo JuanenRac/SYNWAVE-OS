@@ -411,5 +411,108 @@ class InstallerTest(unittest.TestCase):
         self.assertTrue((self.root / "opt/synwave/server").exists())
 
 
+    def tls(self, name: str) -> Path:
+        return self.root / "etc/synwave/tls" / name
+
+    def expected_fingerprint(self) -> str:
+        out = subprocess.run(["openssl", "x509", "-in", str(self.tls("server.crt")), "-noout", "-fingerprint", "-sha256"],
+                             check=True, capture_output=True, text=True).stdout
+        return out.split("=", 1)[1].strip()
+
+    def own_certificate(self, name: str) -> tuple[str, str]:
+        key, certificate = self.work / f"{name}.key", self.work / f"{name}.crt"
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes",
+                        "-days", "2", "-subj", f"/CN={name}", "-keyout", str(key), "-out", str(certificate)],
+                       check=True, capture_output=True)
+        return str(certificate), str(key)
+
+    def test_the_fingerprint_is_shown_as_the_screen_writes_it_and_does_not_change(self):
+        code, out = self.run_installer("--apply")
+        self.assertEqual(code, 0, out)
+        first = self.expected_fingerprint()
+        self.assertEqual(len(first), 95)
+        shown = [first[:47], first[48:]]
+        for line in shown:
+            self.assertIn(line, out)
+        self.upgrade_to("1.0.1")
+        self.assertEqual(self.run_installer("--apply", "--https")[0], 0)
+        self.assertEqual(self.expected_fingerprint(), first)
+        code, out = self.manage("fingerprint", "--root", str(self.root))
+        self.assertEqual(code, 0, out)
+        for line in shown:
+            self.assertIn(f"  {line}\n", out)
+        self.assertIn("this computer only", out)
+        self.assertNotIn("plan only", out)
+        self.assertNotIn("PRIVATE", out)
+
+    def test_the_fingerprint_needs_a_certificate_and_half_a_pair_is_not_replaced(self):
+        self.assertEqual(self.manage("fingerprint", "--root", str(self.root))[0], 1)
+        self.assertEqual(self.run_installer("--apply")[0], 0)
+        certificate = self.tls("server.crt").read_bytes()
+        self.tls("server.key").unlink()
+        code, out = self.run_installer("--apply")
+        self.assertEqual(code, 1, out)
+        self.assertIn("only one of", out)
+        self.assertEqual(self.tls("server.crt").read_bytes(), certificate)
+
+    def test_a_given_certificate_must_fit_its_key_and_a_failed_upgrade_puts_the_old_one_back(self):
+        self.assertEqual(self.run_installer("--apply")[0], 0)
+        old = (self.tls("server.crt").read_bytes(), self.tls("server.key").read_bytes())
+        mine, key = self.own_certificate("mine")
+        other_key = self.own_certificate("other")[1]
+        code, out = self.run_installer("--apply", "--tls-cert", mine, "--tls-key", other_key)
+        self.assertEqual(code, 1, out)
+        self.assertEqual((self.tls("server.crt").read_bytes(), self.tls("server.key").read_bytes()), old)
+        self.upgrade_to("1.0.1")
+        with mock.patch.object(install_cm5.Installer, "healthy", return_value=False):
+            code, out = self.run_installer("--apply", "--https", "--https-port", "9443", "--tls-cert", mine, "--tls-key", key)
+        self.assertEqual(code, 1, out)
+        self.assertEqual((self.tls("server.crt").read_bytes(), self.tls("server.key").read_bytes()), old)
+        self.assertEqual(self.tls("server.key").stat().st_mode & 0o777, 0o600)
+        self.assertIn("SYNWAVE_WEB_PORT=8471\n", (self.root / "etc/synwave/web.env").read_text(encoding="utf-8"))
+        code, out = self.run_installer("--apply", "--tls-cert", mine, "--tls-key", key)
+        self.assertEqual(code, 0, out)
+        self.assertIn("paired again", out)
+
+    def linked_state(self) -> Path:
+        """The state folder as systemd makes it with a dynamic user: a link to private/synwave."""
+        data = self.root / "var/lib/private/synwave/data"
+        (data / "history").mkdir(parents=True)
+        (self.root / "var/lib/synwave").symlink_to("private/synwave")
+        (data / "users.json").write_bytes(b"before")
+        (data / "history/2030-01-01.jsonl").write_bytes(b"readings")
+        return data
+
+    def test_an_upgrade_copies_the_state_behind_the_link_and_a_failed_one_puts_it_back(self):
+        self.assertEqual(self.run_installer("--apply")[0], 0)
+        data = self.linked_state()
+        self.upgrade_to("1.0.1")
+
+        def new_server_rewrites(installer, version):
+            (data / "users.json").write_bytes(b"rewritten by the new one")
+            return False
+
+        with mock.patch.object(install_cm5.Installer, "healthy", new_server_rewrites):
+            self.assertEqual(self.run_installer("--apply", "--start")[0], 1)
+        copy = self.root / install_cm5.STATE_COPY
+        self.assertEqual((copy / "users.json").read_bytes(), b"before")
+        self.assertFalse((copy / "history").exists())
+        self.assertEqual((data / "users.json").read_bytes(), b"before")
+        self.assertEqual(self.run_installer("--apply")[0], 0)
+        (data / "users.json").write_bytes(b"later")
+        self.assertIn("copy from before", self.manage("rollback", "--apply", "--root", str(self.root))[1])
+        self.assertEqual((data / "users.json").read_bytes(), b"later")
+
+    def test_a_link_inside_the_state_stops_the_upgrade_instead_of_leaving_it_out_of_the_copy(self):
+        self.assertEqual(self.run_installer("--apply")[0], 0)
+        data = self.linked_state()
+        (data / "alarms.json").symlink_to(data / "users.json")
+        self.upgrade_to("1.0.1")
+        code, out = self.run_installer("--apply")
+        self.assertEqual(code, 1, out)
+        self.assertIn("is a link", out)
+        self.assertEqual(self.target("server"), "releases/server-1.0.0")
+
+
 if __name__ == "__main__":
     unittest.main()

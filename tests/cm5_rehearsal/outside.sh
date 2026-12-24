@@ -17,4 +17,8 @@ echo
 for port in 8470 18190; do
   if curl -s --max-time 5 -o /dev/null "http://$address:$port/"; then echo "FAILED: port $port answers the network" >&2; exit 1; fi
 done
+# What a screen on the network reads when it pairs is what the machine shows.
+presented="$(openssl s_client -connect "$address:8471" </dev/null 2>/dev/null | openssl x509 -noout -fingerprint -sha256 | cut -d = -f 2)"
+shown="$(docker exec "$name" python3 /work/tools/manage_cm5.py fingerprint | sed -n 's/^\[synwave\]   //p' | paste -s -d :)"
+if [ -z "$shown" ] || [ "$shown" != "$presented" ]; then echo "FAILED: the fingerprint shown is not the one presented" >&2; exit 1; fi
 echo "NETWORK=PASS"
