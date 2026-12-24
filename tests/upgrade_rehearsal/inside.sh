@@ -40,7 +40,15 @@ install() { # installer folder, packages, options
   python3 "$1/install_cm5.py" --packages "/root/$2" --public-host synwave.test --public-key "$public" --apply --https "${@:3}"
 }
 running() { curl -fsS --retry 30 --retry-delay 1 --retry-all-errors --cacert "$ca" "$url/api/health" | jq -er .version; }
-get() { curl -fsS --retry 10 --retry-delay 1 --retry-all-errors --cacert "$ca" -H "authorization: Bearer $session" "$url/api/v1/$1"; }
+# A refused read says which route and why.
+get() {
+  local body
+  if ! body="$(curl -sS --fail-with-body --retry 10 --retry-delay 1 --retry-connrefused --cacert "$ca" -H "authorization: Bearer $session" "$url/api/v1/$1")"; then
+    echo "GET /api/v1/$1 refused: $body" >&2
+    return 22
+  fi
+  printf '%s\n' "$body"
+}
 sign_in() { # user
   session="$(curl -fsS --retry 30 --retry-delay 1 --retry-connrefused --cacert "$ca" -H 'content-type: application/json' \
     -d "{\"user\":\"$1\",\"password\":\"$password\"}" "$url/api/auth/login" | jq -er .data.token)"
