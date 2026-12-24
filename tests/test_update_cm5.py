@@ -82,6 +82,26 @@ class UpdateTest(unittest.TestCase):
             self.assertFalse(update_cm5.apt_get("install", "libfaad2"))
             run.assert_not_called()
 
+    def test_a_release_without_the_wanted_file_is_said(self) -> None:
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(update_cm5, "latest", release), \
+                mock.patch.object(update_cm5, "download", lambda url, target: target.write_bytes(b"")), \
+                mock.patch.object(update_cm5.tarfile, "open"):
+            with self.assertRaisesRegex(update_cm5.Stop, "has no tools/install_stations.sh yet"):
+                update_cm5.get_source("SYNWAVE-MUX", Path(folder), "tools/install_stations.sh")
+
+    def test_a_part_of_the_dab_chain_that_fails_leaves_the_others(self) -> None:
+        done: list[str] = []
+
+        def fails(work: Path, apply: bool) -> None:
+            raise update_cm5.Stop("no")
+
+        with mock.patch.object(update_cm5, "install_stations", fails), \
+                mock.patch.object(update_cm5, "install_encoder", lambda work, apply: done.append("encoder")), \
+                mock.patch.object(update_cm5, "install_tools", lambda work, apply: done.append("tools")), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(update_cm5.install_dab(Path("."), False), ["stations service"])
+        self.assertEqual(done, ["encoder", "tools"])
+
     def test_the_key_is_the_one_of_the_releases(self) -> None:
         self.assertRegex(update_cm5.PUBLIC_KEY, r"^[0-9a-f]{64}$")
 

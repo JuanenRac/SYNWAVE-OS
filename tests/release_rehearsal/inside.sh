@@ -9,7 +9,8 @@ node=/opt/node22/bin/node
 url=https://synwave.test:8471
 ca=/etc/synwave/tls/server.crt
 password="rehearsal-$(cat /etc/machine-id)"
-update="python3 /work/tools/update_cm5.py --public-host synwave.test --lan"
+# The DAB+ chain has a rehearsal of its own (tests/dab_rehearsal).
+update="python3 /work/tools/update_cm5.py --public-host synwave.test --lan --no-dab"
 
 step() { printf '\n=== %s\n' "$*"; }
 die() { echo "FAILED: $*" >&2; exit 1; }

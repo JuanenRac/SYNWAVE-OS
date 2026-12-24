@@ -1,0 +1,89 @@
+# SYNWAVE - rehearses, on arm64 Debian trixie, the installation of both ecosystems and the DAB+ chain it leaves.
+# Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+# GPL-3.0-or-later - see LICENSE
+#
+# A container with systemd on an arm64 runner stands for the compute module. It is not the board: kernel, firmware,
+# storage, sound card and network are those of the runner. "main" uses the main branch of the SYNWAVE programs, as
+# they will be once published; "published" uses their latest releases, to be run by hand after publishing.
+name: DAB chain install rehearsal
+
+on:
+  pull_request:
+    paths:
+      - "tools/**"
+      - "systemd/**"
+      - "tests/dab_rehearsal/**"
+      - "tests/cm5_rehearsal/Dockerfile"
+      - ".github/workflows/dab-rehearsal.yml"
+  workflow_dispatch:
+    inputs:
+      source:
+        description: SYNWAVE programs from
+        type: choice
+        options: [main, published]
+        default: main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dab-rehearsal-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  rehearsal:
+    name: Install, make a multiplex, listen, restart
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    env:
+      SOURCE: ${{ inputs.source || 'main' }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          package-manager-cache: false
+
+      - name: Fetch and build the programs
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/main/sources"
+          if [ "$SOURCE" = main ]; then
+            for name in SYNWAVE-SERVER SYNWAVE-STUDIO SYNWAVE-INFRA SYNWAVE-RF-ANALYZER SYNWAVE-MUX SYNWAVE-ENCODER SYNWAVE-TOOLS; do
+              git clone --quiet --depth 1 "https://github.com/$GITHUB_REPOSITORY_OWNER/$name" "$RUNNER_TEMP/main/sources/$name"
+              echo "$name $(git -C "$RUNNER_TEMP/main/sources/$name" rev-parse --short HEAD)"
+            done
+            bash tests/cm5_rehearsal/build_packages.sh "$RUNNER_TEMP/main/sources" "$RUNNER_TEMP/main/packages" synwave
+          fi
+
+      - name: Start the stand-in of the compute module
+        run: |
+          set -euo pipefail
+          docker build --tag cm5-standin tests/cm5_rehearsal
+          docker run --detach --name cm5 --hostname cm5 --privileged --cgroupns=host \
+            --volume /sys/fs/cgroup:/sys/fs/cgroup:rw --tmpfs /run --tmpfs /run/lock \
+            --volume "$PWD:/work:ro" --volume "$RUNNER_TEMP/main:/main:ro" cm5-standin
+
+      - name: Install, make a multiplex and receive it
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: docker exec --env GITHUB_TOKEN cm5 bash /work/tests/dab_rehearsal/inside.sh install "$SOURCE"
+
+      - name: Restart the machine and check again
+        run: |
+          set -euo pipefail
+          docker restart cm5
+          sleep 5
+          docker exec cm5 bash /work/tests/dab_rehearsal/inside.sh rebooted
+
+      - name: What the services said
+        if: failure()
+        run: |
+          docker exec cm5 systemctl --no-pager --failed || true
+          docker exec cm5 journalctl --no-pager -n 200 || true
+          docker logs cm5 || true

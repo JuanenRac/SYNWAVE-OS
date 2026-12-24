@@ -361,7 +361,8 @@ class Installer:
             raise Refused(f"only one of /{CERTIFICATE} and /{KEY} is there: put the other one back (a backup), "
                           "or remove both to make a new certificate and pair every screen again")
         prefix = self.at("opt/synwave")
-        if prefix.is_dir() and any(prefix.iterdir()) and not (prefix / ".synwave-install").is_file() and not (prefix / "releases").is_dir():
+        # "dab" is the folder the stations installer of SYNWAVE-MUX makes; it may have run before this one.
+        if prefix.is_dir() and any(item.name != "dab" for item in prefix.iterdir()) and not (prefix / ".synwave-install").is_file() and not (prefix / "releases").is_dir():
             raise Refused(f"{prefix} holds something this installer did not put there")
         for _, place, _ in UNITS:
             path = self.at(place)

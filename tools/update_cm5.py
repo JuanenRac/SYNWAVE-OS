@@ -17,8 +17,14 @@ verifies the signature of each package with the key below and puts the previous 
 not answer. The RF analyzer comes with them when its latest release carries a signed wheel: it runs in simulation. After --apply the checks run by
 themselves. Nothing here can make the equipment transmit.
 
-It also installs libfaad2 of the system with apt when it is missing (the software receiver of SYNWAVE-TOOLS needs it for the sound of DAB+). When that
-cannot be done, it says so and SYNWAVE is installed all the same.
+It then leaves the DAB+ chain of this computer ready, each part from the latest release of its repository: the streaming
+stations service of SYNWAVE-MUX (ffmpeg, ODR-AudioEnc, ODR-PadEnc and alsa-utils from the Debian archive, the multiplexer
+built here), which the server is pointed at; the encoder programs of SYNWAVE-ENCODER (built here, no service of their own);
+and the SYNWAVE-TOOLS programs (command synwave-tools). ETI and EDI are its only outputs: there is no radio. A part that
+cannot be installed is said, the others are installed and the command ends with an error. --no-dab leaves all three out.
+
+It also installs NumPy and libfaad2 of the system with apt when they are missing (the RF analyzer and the sound of DAB+ in the
+software receiver need them). When that cannot be done, it says so and SYNWAVE is installed all the same.
 """
 from __future__ import annotations
 
@@ -36,6 +42,7 @@ import ssl
 import subprocess
 import sys
 import tarfile
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -53,6 +60,19 @@ ANALYZER_OFF = "/etc/synwave/analyzer.off"
 ANALYZER_PORT = 8472
 CERTIFICATE = "/etc/synwave/tls/server.crt"
 SERVER_UNIT = "/etc/systemd/system/synwave-server.service"
+STATIONS_UNIT = "/etc/systemd/system/synwave-stations.service"
+STATIONS_URL = "http://127.0.0.1:8480"
+STATIONS_TOKEN = "/etc/synwave/stations-token"
+ENCODER_HOME = "/opt/synwave/encoder"
+ENCODER_PROGRAMS = ("synwave-encoderd", "synwave-aacenc")
+TOOLS_HOME = "/opt/synwave/dab-tools"
+TOOLS_COMMAND = "/usr/local/bin/synwave-tools"
+TOOLS_SCRIPT = f"""#!/bin/sh
+# Written by SYNWAVE (tools/update_cm5.py). The programs of SYNWAVE-TOOLS: synwave-tools receiver|inspector|convert|discover ...
+[ -n "$1" ] || {{ echo "usage: synwave-tools receiver|inspector|convert|discover [options]" >&2; exit 2; }}
+tool="$1"; shift
+PYTHONPATH={TOOLS_HOME} exec python3 -m "synwave_tools.$tool" "$@"
+"""
 
 
 class Stop(Exception):
@@ -127,18 +147,26 @@ def get_analyzer(folder: Path) -> None:
     say(f"analyzer {tag[1:]} downloaded")
 
 
-def get_installer(work: Path) -> Path:
-    """The files of SYNWAVE-OS at its latest release."""
-    tag, _ = latest("SYNWAVE-OS")
-    folder = work / f"os-{tag[1:]}"
-    top = folder / f"SYNWAVE-OS-{tag[1:]}"
-    if not (top / "tools" / "install_cm5.py").is_file():
+def get_source(repository: str, work: Path, wanted: str) -> tuple[str, Path]:
+    """(version, folder) of the files of a repository at its latest release; wanted is a file that has to be there."""
+    tag, _ = latest(repository)
+    folder = work / f"{repository.lower()}-{tag[1:]}"
+    top = folder / f"{repository}-{tag[1:]}"
+    if not (top / wanted).is_file():
         folder.mkdir(parents=True, exist_ok=True)
         archive = folder / "source.tar.gz"
-        download(f"https://github.com/{OWNER}/SYNWAVE-OS/archive/refs/tags/{tag}.tar.gz", archive)
+        download(f"https://github.com/{OWNER}/{repository}/archive/refs/tags/{tag}.tar.gz", archive)
         with tarfile.open(archive) as tar:
             tar.extractall(folder, filter="data")
-    say(f"installer SYNWAVE-OS {tag[1:]}")
+    if not (top / wanted).is_file():
+        raise Stop(f"{repository} {tag[1:]} has no {wanted} yet (run this again when a later release is out)")
+    return tag[1:], top
+
+
+def get_installer(work: Path) -> Path:
+    """The files of SYNWAVE-OS at its latest release."""
+    version, top = get_source("SYNWAVE-OS", work, "tools/install_cm5.py")
+    say(f"installer SYNWAVE-OS {version}")
     return top / "tools"
 
 
@@ -221,10 +249,94 @@ def install_aac(apply: bool) -> None:
         say("libfaad2 could not be installed: no sound of DAB+ in the software receiver until 'sudo apt install libfaad2'")
 
 
+def install_numpy(apply: bool) -> None:
+    """NumPy of the system, without which the installer leaves the RF analyzer out."""
+    if subprocess.run(["/usr/bin/python3", "-c", "import numpy"], check=False, capture_output=True).returncode == 0:
+        return
+    if not apply:
+        say("plan: install python3-numpy with apt (RF analyzer)")
+        return
+    install = ("install", "-y", "--no-install-recommends", "--no-upgrade", "python3-numpy")
+    if not (apt_get(*install) or (apt_get("update") and apt_get(*install))):
+        say("python3-numpy could not be installed: the RF analyzer is left out")
+
+
+# ---------------------------------------------------------------- DAB+ chain
+def install_stations(work: Path, apply: bool) -> None:
+    """The streaming stations service of SYNWAVE-MUX: encoder, multiplexer and the API the server asks."""
+    version, top = get_source("SYNWAVE-MUX", work, "tools/install_stations.sh")
+    if not apply:
+        say(f"plan: DAB+ stations service of SYNWAVE-MUX {version} (ffmpeg, odr-audioenc, odr-padenc, alsa-utils; no radio output)")
+        return
+    say(f"DAB+ stations service, SYNWAVE-MUX {version}")
+    if subprocess.run(["sh", str(top / "tools" / "install_stations.sh")], check=False, stdin=subprocess.DEVNULL).returncode != 0:
+        raise Stop("the stations service was not installed: see the lines above")
+
+
+def install_encoder(work: Path, apply: bool) -> None:
+    """The programs of SYNWAVE-ENCODER, built here. No service: the stations service encodes with ODR-AudioEnc."""
+    version, top = get_source("SYNWAVE-ENCODER", work, "CMakeLists.txt")
+    if not apply:
+        say(f"plan: build SYNWAVE-ENCODER {version} into {ENCODER_HOME}, with alsa-utils for its sound card inputs")
+        return
+    install = ("install", "-y", "--no-install-recommends", "--no-upgrade", "alsa-utils", "cmake", "g++", "make")
+    if not (apt_get(*install) or (apt_get("update") and apt_get(*install))):
+        raise Stop("alsa-utils, cmake, g++ and make could not be installed with apt")
+    home = Path(ENCODER_HOME)
+    if read(str(home / "VERSION")).strip() == version and all((home / name).is_file() for name in ENCODER_PROGRAMS):
+        say(f"encoder {version} already there")
+        return
+    say(f"building SYNWAVE-ENCODER {version}")
+    build = work / f"build-encoder-{version}"
+    for command in (["cmake", "-S", str(top), "-B", str(build), "-DCMAKE_BUILD_TYPE=Release"],
+                    ["cmake", "--build", str(build), "--target", *ENCODER_PROGRAMS, "-j", "2"]):
+        if subprocess.run(command, check=False, stdin=subprocess.DEVNULL).returncode != 0:
+            raise Stop("the encoder could not be built: see the lines above")
+    home.mkdir(parents=True, exist_ok=True)
+    for name in ENCODER_PROGRAMS:
+        # Beside and then in place: a program that is running is not written over.
+        shutil.copyfile(build / name, home / f"{name}.new")
+        os.chmod(home / f"{name}.new", 0o755)
+        os.replace(home / f"{name}.new", home / name)
+    (home / "VERSION").write_text(version + "\n", encoding="utf-8")
+    shutil.rmtree(build, ignore_errors=True)
+
+
+def install_tools(work: Path, apply: bool) -> None:
+    """The Python programs of SYNWAVE-TOOLS (analyzers, converter, software receiver)."""
+    version, top = get_source("SYNWAVE-TOOLS", work, "src/synwave_tools/receiver.py")
+    if not apply:
+        say(f"plan: SYNWAVE-TOOLS {version} into {TOOLS_HOME}, command synwave-tools")
+        return
+    home = Path(TOOLS_HOME)
+    shutil.rmtree(home, ignore_errors=True)
+    shutil.copytree(top / "src" / "synwave_tools", home / "synwave_tools", ignore=shutil.ignore_patterns("__pycache__"))
+    (home / "VERSION").write_text(version + "\n", encoding="utf-8")
+    command = Path(TOOLS_COMMAND)
+    command.parent.mkdir(parents=True, exist_ok=True)
+    command.write_bytes(TOOLS_SCRIPT.encode())
+    os.chmod(command, 0o755)
+    say(f"SYNWAVE-TOOLS {version} installed (command synwave-tools)")
+
+
+def install_dab(work: Path, apply: bool) -> list[str]:
+    """The parts of the DAB+ chain, each on its own. Returns what could not be installed."""
+    os.umask(0o022)
+    failed = []
+    for name, step in (("stations service", install_stations), ("encoder", install_encoder), ("tools", install_tools)):
+        try:
+            step(work, apply)
+        except (Stop, OSError, tarfile.TarError, shutil.Error) as error:
+            say(f"FAIL {name}: {error}")
+            failed.append(name)
+    return failed
+
+
 # ---------------------------------------------------------------- checks
-def answer(url: str, context: ssl.SSLContext | None = None) -> tuple[int, bytes]:
+def answer(url: str, context: ssl.SSLContext | None = None, token: str = "") -> tuple[int, bytes]:
     try:
-        with urllib.request.urlopen(url, timeout=5, context=context) as response:
+        request = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}"} if token else {})
+        with urllib.request.urlopen(request, timeout=5, context=context) as response:
             return response.status, response.read(200_000)
     except urllib.error.HTTPError as error:
         return error.code, b""
@@ -296,6 +408,8 @@ def checks() -> list[tuple[bool, str]]:
     if "analyzer" in installed:
         for good, text in analyzer_checks(installed["analyzer"]["version"]):
             add(good, text)
+    for good, text in dab_checks():
+        add(good, text)
     if host.startswith("127."):
         add(True, "note: HTTPS listens on this machine only (--lan opens it to the network)")
     return results
@@ -322,6 +436,38 @@ def analyzer_checks(version: str) -> list[tuple[bool, str]]:
             (summary.get("simulated", False) in (True, None), "RF analyzer in simulation")]
 
 
+def dab_checks() -> list[tuple[bool, str]]:
+    """What is there of the DAB+ chain; a part that was never installed is only noted."""
+    results: list[tuple[bool, str]] = []
+    if not Path(STATIONS_UNIT).is_file():
+        results.append((True, "note: the DAB+ stations service is not installed here"))
+    else:
+        state = subprocess.run(["systemctl", "is-active", "synwave-stations.service"], capture_output=True, text=True,
+                               check=False).stdout.strip()
+        results.append((state == "active", f"service synwave-stations.service: {state or 'unknown'}"))
+        token = read(STATIONS_TOKEN).strip()
+        if token:
+            status = 0
+            for _ in range(20):
+                status, _body = answer(f"{STATIONS_URL}/levels", token=token)
+                if status == 200:
+                    break
+                time.sleep(1)
+            results.append((status == 200, f"stations service answers: {status or 'no answer'}"))
+        else:
+            results.append((True, "note: the key of the stations service is read with sudo only"))
+        environment = subprocess.run(["systemctl", "show", "-p", "Environment", "synwave-server.service"], capture_output=True,
+                                     text=True, check=False).stdout
+        results.append((f"SYNWAVE_STATIONS_URL={STATIONS_URL}" in environment, "the server is pointed at the stations service"))
+    if Path(ENCODER_HOME).is_dir():
+        good = all(os.access(Path(ENCODER_HOME) / name, os.X_OK) for name in ENCODER_PROGRAMS)
+        results.append((good, f"encoder programs {read(ENCODER_HOME + '/VERSION').strip()} in {ENCODER_HOME}"))
+    if Path(TOOLS_HOME).is_dir():
+        done = subprocess.run([TOOLS_COMMAND, "receiver", "--help"], capture_output=True, check=False)
+        results.append((done.returncode == 0, f"synwave-tools {read(TOOLS_HOME + '/VERSION').strip()}"))
+    return results
+
+
 def check_and_report() -> bool:
     results = checks()
     for good, text in results:
@@ -337,6 +483,7 @@ def parser() -> argparse.ArgumentParser:
     mode = p.add_mutually_exclusive_group()
     mode.add_argument("--rollback", action="store_true", help="go back to the version that ran before")
     mode.add_argument("--check", action="store_true", help="only check what is installed")
+    p.add_argument("--no-dab", action="store_true", help="leave out the DAB+ stations service, the encoder and the tools")
     p.add_argument("--lan", action="store_true", help="Studio answers the network, not only this machine")
     p.add_argument("--public-host", help="name or address the browser uses; default: the address of this machine")
     p.add_argument("--work", help="folder for the downloads")
@@ -357,11 +504,13 @@ def main(arguments: list[str] | None = None) -> int:
         tools = get_installer(work)
         apply = ["--apply"] if options.apply else []
         if options.rollback:
+            say("the way back is for the server, Studio and the RF analyzer; the DAB+ chain stays as it is")
             code = subprocess.run([sys.executable, str(tools / "manage_cm5.py"), "rollback", *apply], check=False).returncode
             if code == 0 and options.apply:
                 return 0 if check_and_report() else 1
             return code
         install_aac(options.apply)
+        install_numpy(options.apply)
         command = [sys.executable, str(tools / "install_cm5.py"), "--packages", str(get_packages(work)),
                    "--public-host", options.public_host or own_address(), "--public-key", PUBLIC_KEY, "--https", *apply]
         if options.lan:
@@ -370,9 +519,14 @@ def main(arguments: list[str] | None = None) -> int:
             archive, digest = get_node(work)
             command += ["--node-archive", str(archive), "--node-sha256", digest]
         code = subprocess.run(command, check=False).returncode
-        if code != 0 or not options.apply:
+        if code != 0:
             return code
-        good = check_and_report()
+        failed = [] if options.no_dab else install_dab(work, options.apply)
+        if not options.apply:
+            return 1 if failed else 0
+        good = check_and_report() and not failed
+        if failed:
+            say(f"not installed: {', '.join(failed)}")
         if Path("/etc/synwave/first-admin-token").is_file():
             say("first installation: read the token with 'sudo cat /etc/synwave/first-admin-token', create your user in Studio, "
                 "then 'sudo rm /etc/synwave/first-admin-token'")
