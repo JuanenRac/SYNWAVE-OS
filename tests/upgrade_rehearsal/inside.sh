@@ -45,20 +45,23 @@ sign_in() { # user
   session="$(curl -fsS --retry 30 --retry-delay 1 --retry-connrefused --cacert "$ca" -H 'content-type: application/json' \
     -d "{\"user\":\"$1\",\"password\":\"$password\"}" "$url/api/auth/login" | jq -er .data.token)"
 }
-add_user() { # token of an administrator, name
+add_user() { # token of an administrator, name, role
   curl -fsS --cacert "$ca" -H "authorization: Bearer $1" -H 'content-type: application/json' \
-    -d "{\"name\":\"$2\",\"role\":\"administrator\",\"password\":\"$password\"}" "$url/api/admin/users" > /dev/null
+    -d "{\"name\":\"$2\",\"role\":\"$3\",\"password\":\"$password\"}" "$url/api/admin/users" > /dev/null
 }
-# The station name of the first FM channel, written through the API like an operator does.
+# The station name of the first FM channel, written through the API like an operator does: no role includes another, so
+# the writing is done by the operator and the reading of the audit by the administrator.
 station() { get settings | jq -r '.data.values["fm.1.rds_ps"]'; }
 set_station() {
   local generation body
+  sign_in operator1
   generation="$(get settings | jq -er .data.generation)"
   body="$(jq -n --arg id "$(cat /proc/sys/kernel/random/uuid)" --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg ps "$1" --argjson g "$generation" \
-    '{command_id: $id, actor: "rehearsal", target: "settings", action: "settings.write", timestamp_utc: $at,
+    '{command_id: $id, actor: "operator1", target: "settings", action: "settings.write", timestamp_utc: $at,
       parameters: {base_generation: $g, changes: {"fm.1.rds_ps": $ps}}}')"
   curl -fsS --cacert "$ca" -H "authorization: Bearer $session" -H 'content-type: application/json' -d "$body" "$url/api/v1/settings" > /dev/null
   is "$(station)" "$1" "the station name just written"
+  sign_in rehearsal
 }
 # One line for each setting an operator wrote, as the audit tells it.
 written() { get audit/events | jq -r '.data.entries[] | select(.action == "settings.write") | .timestamp_utc + " " + .actor'; }
@@ -90,7 +93,8 @@ is "$(running)" "$old" "installed version"
 
 step "accounts and settings on the previous release"
 token="$(cat /etc/synwave/first-admin-token)"
-add_user "$token" rehearsal
+add_user "$token" rehearsal administrator
+add_user "$token" operator1 operator
 sign_in rehearsal
 set_station BEFORE
 written > /root/audit-old
@@ -113,7 +117,7 @@ install /work/tools current
 check "$new" BEFORE "after the upgrade"
 [ -s /var/lib/synwave-update/data-before-upgrade/users.json ] || die "the installer kept no copy of the state"
 set_station AFTER
-add_user "$session" later
+add_user "$session" later operator
 sign_in later
 written > /root/audit-new
 
@@ -129,7 +133,7 @@ python3 /packages/backup_machine.py restore "$copy" --apply
 systemctl start synwave-server
 check "$old" BEFORE "after the restore"
 curl -fsS --cacert "$ca" -H "authorization: Bearer $session" "$url/api/admin/users" > /root/users.json
-jq -e '[.data.users[].name] == ["rehearsal"]' /root/users.json > /dev/null || die "the accounts are not those of the copy: $(cat /root/users.json)"
+jq -e '[.data.users[].name] | sort == ["operator1", "rehearsal"]' /root/users.json > /dev/null || die "the accounts are not those of the copy: $(cat /root/users.json)"
 
 step "upgrade again"
 install /work/tools current
