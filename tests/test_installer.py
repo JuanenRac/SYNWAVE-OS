@@ -312,26 +312,26 @@ class InstallerTest(unittest.TestCase):
         return str(path), hashlib.sha256(path.read_bytes()).hexdigest()
 
     def test_an_own_node_is_unpacked_apart_and_kept_on_an_upgrade(self):
-        archive, digest = self.node_tarball("22.1.0")
+        archive, digest = self.node_tarball("22.13.0")
         code, out = self.run_installer("--apply", "--node-archive", archive, "--node-sha256", digest)
         self.assertEqual(code, 0, out)
-        self.assertEqual(self.target("node"), "node-v22.1.0")
+        self.assertEqual(self.target("node"), "node-v22.13.0")
         self.assertEqual((self.root / "opt/synwave/node/bin/npm").read_bytes(), b"npm")
         self.assertIn("ExecStart=/opt/synwave/node/bin/node /opt/synwave/server/dist/server.mjs\n",
                       self.unit("synwave-server.service"))
-        self.assertIn("node-v22.1.0/bin/npm ci", out)
+        self.assertIn("node-v22.13.0/bin/npm ci", out)
         self.upgrade_to("1.0.1")
         self.assertEqual(self.run_installer("--apply")[0], 0)
         self.assertIn("ExecStart=/opt/synwave/node/bin/node ", self.unit("synwave-web.service"))
-        newer, newer_digest = self.node_tarball("22.2.0")
+        newer, newer_digest = self.node_tarball("22.14.0")
         with mock.patch.object(install_cm5.Installer, "healthy", return_value=False):
             self.assertEqual(self.run_installer("--apply", "--start", "--node-archive", newer, "--node-sha256", newer_digest)[0], 1)
-        self.assertEqual(self.target("node"), "node-v22.1.0")
+        self.assertEqual(self.target("node"), "node-v22.13.0")
         self.assertEqual(self.run_installer("--apply", "--node-archive", newer, "--node-sha256", newer_digest)[0], 0)
-        self.assertEqual(self.target("node"), "node-v22.2.0")
+        self.assertEqual(self.target("node"), "node-v22.14.0")
 
     def test_a_node_archive_that_is_changed_old_or_leaves_its_folder_is_refused(self):
-        archive, digest = self.node_tarball("22.1.0")
+        archive, digest = self.node_tarball("22.13.0")
         for options, reason in ((("--node-archive", archive), "64 hexadecimal"),
                                 (("--node-archive", archive, "--node-sha256", "0" * 64), "does not match"),
                                 (("--node-sha256", digest), "goes with")):
@@ -339,9 +339,19 @@ class InstallerTest(unittest.TestCase):
             self.assertEqual(code, 1)
             self.assertIn(reason, out)
         old, old_digest = self.node_tarball("20.1.0")
-        self.assertIn("22 or newer", self.run_installer("--apply", "--node-archive", old, "--node-sha256", old_digest)[1])
+        self.assertIn("22.13 or newer", self.run_installer("--apply", "--node-archive", old, "--node-sha256", old_digest)[1])
+        older, older_digest = self.node_tarball("22.12.0")
+        self.assertIn("22.13 or newer", self.run_installer("--apply", "--node-archive", older, "--node-sha256", older_digest)[1])
+        for reported, accepted in ((b"v22.12.0\n", False), (b"v22.13.0\n", True), (b"v24.0.0\n", True)):
+            with mock.patch.object(install_cm5, "run", return_value=mock.Mock(returncode=0, stdout=reported)), \
+                    mock.patch.object(Path, "is_file", return_value=True):
+                if accepted:
+                    install_cm5.Installer.node_runs(None, "/opt/node22/bin/node")
+                else:
+                    with self.assertRaisesRegex(install_cm5.Refused, "22.13 or newer"):
+                        install_cm5.Installer.node_runs(None, "/opt/node22/bin/node")
         self.assertEqual(list(self.root.iterdir()), [])
-        bad, bad_digest = self.node_tarball("22.3.0", "../../../escape")
+        bad, bad_digest = self.node_tarball("22.15.0", "../../../escape")
         code, out = self.run_installer("--apply", "--node-archive", bad, "--node-sha256", bad_digest)
         self.assertEqual(code, 1, out)
         self.assertIn("unsafe entry", out)

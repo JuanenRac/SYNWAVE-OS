@@ -67,7 +67,7 @@ Las unidades y los ajustes del agente de actualización de SYNWAVE-SERVER (`syst
 
 ### Instalación en un módulo de cómputo
 
-`tools/install_cm5.py` instala paquetes firmados de SYNWAVE-SERVER y SYNWAVE-STUDIO en una máquina Linux arm64 que puede ejecutar además otro software. Necesita Node.js 22 o posterior con npm a su lado, openssl, Python 3 y systemd. Por defecto usa `/usr/bin/node`. Si el Node.js del sistema es más antiguo y lo usa otro software, descomprime Node.js 22 para arm64 en una carpeta propia (por ejemplo `/opt/node22`) y añade `--node /opt/node22/bin/node`: las unidades instaladas nombran ese programa, el del sistema no se toca y una actualización sin la opción lo conserva.
+`tools/install_cm5.py` instala paquetes firmados de SYNWAVE-SERVER y SYNWAVE-STUDIO en una máquina Linux arm64 que puede ejecutar además otro software. Necesita Node.js 22.13 o posterior con npm a su lado, openssl, Python 3 y systemd. Por defecto usa `/usr/bin/node`. Si el Node.js del sistema es más antiguo y lo usa otro software, descomprime Node.js 22 para arm64 en una carpeta propia (por ejemplo `/opt/node22`) y añade `--node /opt/node22/bin/node`: las unidades instaladas nombran ese programa, el del sistema no se toca y una actualización sin la opción lo conserva.
 
 ```bash
 python3 tools/install_cm5.py --packages <folder> --public-host <name> --public-key <64 hex digits>          # plan only
@@ -88,6 +88,8 @@ sudo python3 tools/install_cm5.py --packages <folder> --public-host <name> --pub
 ## 🔧 Qué hay hoy
 
 Una unidad de servicio para el servidor con su configuración, las unidades del agente de actualización (apagado por defecto), un instalador para un módulo de cómputo y un pequeño servidor HTTPS para Studio, con pruebas. Nada de ello se ha probado en una máquina real. El instalador puede verificar paquetes, volver a la versión anterior, desinstalar y usar un Node.js propio, y sus pasos se ensayan en GitHub Actions, que no es una máquina real.
+
+Incluye además un controlador de Linux para la FPGA de señal por PCIe (`tools/kernel/`, sin ninguna llamada que arme o quite el silencio) y una herramienta que carga una imagen firmada de la FPGA y solo imprime un plan si no se da `--apply` (`tools/fpga_load.py`). El controlador se prueba solo contra una FPGA simulada (emulada) en una máquina virtual y se compila para arm64; los valores de registros del repositorio son ejemplos inventados. Nada se ha probado en un módulo de cómputo ni en una FPGA.
 
 ## 📊 Estado del proyecto
 

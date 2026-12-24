@@ -89,7 +89,7 @@ It prints two lines of 16 bytes, written as the screen writes them, and says whe
 
 The certificate is made once, kept in `/etc/synwave/tls` and never renewed by itself: upgrades, rollbacks and restarts leave it as it is. It changes only when you replace it (`--tls-cert`), remove it or purge the installation, and then every screen has to be paired again. A browser starts to warn when it expires (825 days for the one made here). Keep a backup of it (see below) to move it to a new card.
 
-With `--node /path/to/node` instead of `--node-archive` an existing Node.js 22 is used.
+With `--node /path/to/node` instead of `--node-archive` an existing Node.js 22.13 or newer is used.
 
 ## Upgrade and rollback
 

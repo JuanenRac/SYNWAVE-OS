@@ -67,7 +67,7 @@ As unidades e definições do agente de atualização do SYNWAVE-SERVER (`system
 
 ### Instalação num módulo de computação
 
-`tools/install_cm5.py` instala pacotes assinados do SYNWAVE-SERVER e do SYNWAVE-STUDIO numa máquina Linux arm64 que pode correr também outro software. Precisa do Node.js 22 ou posterior com o npm ao lado, openssl, Python 3 e systemd. Por omissão usa `/usr/bin/node`. Se o Node.js do sistema for mais antigo e outro software o usar, descompacte o Node.js 22 para arm64 numa pasta própria (por exemplo `/opt/node22`) e acrescente `--node /opt/node22/bin/node`: as unidades instaladas indicam esse programa, o do sistema não é alterado e uma atualização sem a opção mantém-no.
+`tools/install_cm5.py` instala pacotes assinados do SYNWAVE-SERVER e do SYNWAVE-STUDIO numa máquina Linux arm64 que pode correr também outro software. Precisa do Node.js 22.13 ou posterior com o npm ao lado, openssl, Python 3 e systemd. Por omissão usa `/usr/bin/node`. Se o Node.js do sistema for mais antigo e outro software o usar, descompacte o Node.js 22 para arm64 numa pasta própria (por exemplo `/opt/node22`) e acrescente `--node /opt/node22/bin/node`: as unidades instaladas indicam esse programa, o do sistema não é alterado e uma atualização sem a opção mantém-no.
 
 ```bash
 python3 tools/install_cm5.py --packages <folder> --public-host <name> --public-key <64 hex digits>          # plan only
@@ -88,6 +88,8 @@ O `tools/synwave_web.mjs` (unidade `synwave-web.service`, definições `config/w
 ## 🔧 O que existe hoje
 
 Uma unidade de serviço para o servidor com a sua configuração, as unidades do agente de atualização (desligado por omissão), um instalador para um módulo de computação e um pequeno servidor HTTPS para o Studio, com testes. Nada foi experimentado numa máquina real. O instalador pode verificar pacotes, voltar à versão anterior, desinstalar e usar um Node.js próprio, e os seus passos são ensaiados no GitHub Actions, que não é uma máquina real.
+
+Inclui ainda um controlador Linux para a FPGA de sinal por PCIe (`tools/kernel/`, sem nenhuma chamada que arme ou retire o silêncio) e uma ferramenta que carrega uma imagem assinada da FPGA e que, sem `--apply`, apenas mostra um plano (`tools/fpga_load.py`). O controlador é experimentado apenas contra uma FPGA simulada (emulada) numa máquina virtual e compilado para arm64; os valores dos registos no repositório são exemplos inventados. Nada foi experimentado num módulo de computação nem numa FPGA.
 
 ## 📊 Estado do projeto
 

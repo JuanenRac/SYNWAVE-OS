@@ -67,7 +67,7 @@ SYNWAVE-SERVER の更新エージェントのユニットと設定（`systemd/sy
 
 ### 演算モジュールへのインストール
 
-`tools/install_cm5.py` は、SYNWAVE-SERVER と SYNWAVE-STUDIO の署名付きパッケージを、他のソフトウェアも動いていてよい Linux arm64 のマシンにインストールします。同じ場所に npm がある Node.js 22 以降と、openssl、Python 3、systemd が必要です。既定は `/usr/bin/node` です。システムの Node.js が古く、他のソフトウェアが使っている場合は、arm64 用の Node.js 22 を専用のフォルダー（例 `/opt/node22`）に展開し、`--node /opt/node22/bin/node` を指定します。インストールするユニットはそのプログラムを指し、システムの Node.js は変更されず、このオプションを付けないアップグレードでも維持されます。
+`tools/install_cm5.py` は、SYNWAVE-SERVER と SYNWAVE-STUDIO の署名付きパッケージを、他のソフトウェアも動いていてよい Linux arm64 のマシンにインストールします。同じ場所に npm がある Node.js 22.13 以降と、openssl、Python 3、systemd が必要です。既定は `/usr/bin/node` です。システムの Node.js が古く、他のソフトウェアが使っている場合は、arm64 用の Node.js 22 を専用のフォルダー（例 `/opt/node22`）に展開し、`--node /opt/node22/bin/node` を指定します。インストールするユニットはそのプログラムを指し、システムの Node.js は変更されず、このオプションを付けないアップグレードでも維持されます。
 
 ```bash
 python3 tools/install_cm5.py --packages <folder> --public-host <name> --public-key <64 hex digits>          # plan only
@@ -88,6 +88,8 @@ sudo python3 tools/install_cm5.py --packages <folder> --public-host <name> --pub
 ## 🔧 現時点の内容
 
 サーバーのサービスユニットと設定、更新エージェントのユニット（既定で無効）、演算モジュール用インストーラー、Studio 用の小さな HTTPS サーバーがあり、テスト付きです。いずれも実機では試していません。インストーラーはパッケージの検証、前のバージョンへの復帰、アンインストール、専用の Node.js の使用ができ、手順は GitHub Actions でリハーサルします（実機ではありません）。
+
+ほかに、PCIe 経由の信号用 FPGA の Linux ドライバー（`tools/kernel/`。送信準備やミュート解除を行う呼び出しはありません）と、署名付き FPGA イメージを読み込むツール（`tools/fpga_load.py`。`--apply` がなければ計画を表示するだけです）があります。ドライバーは仮想マシン内の模擬（エミュレート）FPGA に対してのみ試し、arm64 向けにコンパイルしています。リポジトリのレジスタ値は架空の例です。演算モジュールでも FPGA でも試していません。
 
 ## 📊 プロジェクトの状況
 
