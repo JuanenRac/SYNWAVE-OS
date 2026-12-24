@@ -3,13 +3,13 @@
 # Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
 # GPL-3.0-or-later - see LICENSE
 # Runs as root in the stand-in of the compute module with the published releases: "inside.sh clean", "inside.sh both" or
-# "inside.sh upgrade <name of an older installation>". Keys and passwords of the older installation are made for the run.
+# "inside.sh upgrade <name of an older installation> [dab]". Keys and passwords of the older installation are made for the run.
 set -euo pipefail
 node=/opt/node22/bin/node
 url=https://synwave.test:8471
 ca=/etc/synwave/tls/server.crt
 password="rehearsal-$(cat /etc/machine-id)"
-# The DAB+ chain has a rehearsal of its own (tests/dab_rehearsal).
+# The DAB+ chain has a rehearsal of its own (tests/dab_rehearsal); here one update takes it along ("dab").
 update="python3 /work/tools/update_cm5.py --public-host synwave.test --lan --no-dab"
 
 step() { printf '\n=== %s\n' "$*"; }
@@ -69,6 +69,7 @@ if [ "${1:-}" = both ]; then
 fi
 
 folder="/older/${2:?the older installation}"
+[ "${3:-}" != dab ] || update="${update% --no-dab}"
 step "an older installation ($2), made with the installer of its time"
 openssl genpkey -algorithm ed25519 -out /root/key.pem
 mkdir /root/older
@@ -97,4 +98,13 @@ $update --apply
 is "$(running)" "$new" "version after updating again"
 sign_in
 [ "$(kept)" = "$(cat /root/kept)" ] || die "keys, certificate or HTTPS address changed"
+
+step "the report of the machine, without secrets"
+python3 /work/tools/diagnose_cm5.py | tee /root/report.txt
+grep -q "^== end" /root/report.txt || die "the report is not whole"
+if grep -qF -f /etc/synwave/first-admin-token /root/report.txt; then die "the report holds a token"; fi
+if [ "${3:-}" = dab ]; then
+  if grep -qF -f /etc/synwave/stations-token /root/report.txt; then die "the report holds the stations token"; fi
+  grep -q "^multiplexer: " /root/report.txt || die "the report does not tell the multiplexer"
+fi
 echo "REHEARSAL=PASS (update $old -> $new, way back and again)"
