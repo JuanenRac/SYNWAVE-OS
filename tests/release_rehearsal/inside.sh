@@ -38,6 +38,7 @@ if [ "${1:-}" = clean ]; then
   step "one command installs the latest releases"
   $update --apply
   python3 /work/tools/update_cm5.py --check
+  python3 -c 'import ctypes; ctypes.CDLL("libfaad.so.2")' || die "libfaad2 was not installed"
   first_account
   sign_in
   kept > /root/kept

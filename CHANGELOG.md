@@ -6,6 +6,7 @@ All notable changes to this project are documented here.
 
 ### Added
 
+- `tools/update_cm5.py` installs `libfaad2` of the system with apt when it is missing, for the DAB+ sound of the software receiver of SYNWAVE-TOOLS; when it cannot, it says so and the rest is installed as before.
 - The installer also installs the RF analyzer when the signed wheel of SYNWAVE-RF-ANALYZER is beside the packages: service `synwave-analyzer` on `127.0.0.1:8472`, running in simulation (synthetic signal, receive only, marked as simulated), with `SYNWAVE_ANALYZER_URL` of the server pointed at it. It needs `python3-numpy`; without it, or without a signed wheel, the rest is installed as before. `manage_cm5.py analyzer off|on` switches it off and on, and upgrades keep that choice. Rehearsed in GitHub Actions (arm64 container, not the board).
 
 - The release rehearsal also installs SYNWAVE and NEXUSWAVE on the same stand-in, each with its own command.
