@@ -2,7 +2,7 @@
 # SYNWAVE - tests/release_rehearsal/inside.sh
 # Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
 # GPL-3.0-or-later - see LICENSE
-# Runs as root in the stand-in of the compute module with the published releases: "inside.sh clean" or
+# Runs as root in the stand-in of the compute module with the published releases: "inside.sh clean", "inside.sh both" or
 # "inside.sh upgrade <name of an older installation>". Keys and passwords of the older installation are made for the run.
 set -euo pipefail
 node=/opt/node22/bin/node
@@ -52,6 +52,17 @@ if [ "${1:-}" = clean ]; then
   python3 /work/tools/update_cm5.py --check
   /usr/bin/node -v | grep -q '^v20\.' || die "the Node.js of the system changed"
   echo "REHEARSAL=PASS (clean installation of the published releases)"
+  exit 0
+fi
+
+if [ "${1:-}" = both ]; then
+  step "SYNWAVE and NEXUSWAVE on the same machine, each with its one command"
+  $update --apply
+  python3 /older/nexuswave/deploy/update.py --lan --apply
+  python3 /older/nexuswave/deploy/update.py --check
+  python3 /work/tools/update_cm5.py --check
+  /usr/bin/node -v | grep -q '^v20\.' || die "the Node.js of the system changed"
+  echo "REHEARSAL=PASS (both ecosystems, published releases)"
   exit 0
 fi
 

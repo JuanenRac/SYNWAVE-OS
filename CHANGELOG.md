@@ -6,6 +6,7 @@ All notable changes to this project are documented here.
 
 ### Added
 
+- The release rehearsal also installs SYNWAVE and NEXUSWAVE on the same stand-in, each with its own command.
 - `tools/update_cm5.py`: one command that installs SYNWAVE, or updates what is installed, with the latest published releases (packages verified by the installer), checks the services, ports, HTTPS and Studio afterwards, and goes back with `--rollback`. A new rehearsal in GitHub Actions (arm64 container, not the board) installs from a clean machine and updates older installations with it.
 
 ### Changed
