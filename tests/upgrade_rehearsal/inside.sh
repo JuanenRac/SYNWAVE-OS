@@ -127,6 +127,7 @@ check "$new" BEFORE "after the upgrade"
 set_station AFTER
 add_user "$session" later operator
 sign_in later
+sign_in rehearsal
 written > /root/audit-new
 
 step "way back with the previous programs; what was written since stays"
