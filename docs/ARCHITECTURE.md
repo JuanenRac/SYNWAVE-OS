@@ -28,13 +28,15 @@ sudo python3 tools/install_cm5.py --packages <folder> --public-host <name> --pub
 - Signing in is needed to read any data: the server answers only `/api/health` and `/api/info` (name, version, state of the service) without a token.
 - Updates stay switched off.
 
-The certificate is made once and then kept, so that a screen paired with its fingerprint keeps working; `manage_cm5.py fingerprint` shows it. An upgrade copies the state of the server before the new version starts.
-
 `tools/synwave_web.mjs` (unit `synwave-web.service`, settings `config/web.env`) serves the built Studio over HTTPS and passes `/api` and `/ws` to the server. The proxy drops what a client sends about its address and sets `X-Forwarded-For` itself. The server believes it only with `SYNWAVE_TRUST_PROXY=1`, so that failed sign-ins are counted for each client. The installer has not been run on a real machine.
 
 ## Installation rehearsal
 
 The workflow `cm5-rehearsal.yml` installs SYNWAVE and NEXUSWAVE together on an arm64 runner of GitHub, inside a Debian trixie container with systemd that keeps Node.js 20 as the system's and holds the ports of other software. It checks signing in, HTTPS from the network, the live channels, a restart and a second run (`tests/cm5_rehearsal/`). Kernel, firmware, storage and network are those of the runner, not of the compute module.
+
+## Certificate and state across upgrades
+
+The certificate is made once and then kept, so that a screen paired with its fingerprint keeps working; `manage_cm5.py fingerprint` shows it. An upgrade copies the state of the server before the new version starts.
 
 ## Today
 

@@ -4,6 +4,7 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- README and architecture page written again from the shared sources: the number of automated tests of the CI.
 ### Added
 
 - `tools/kernel/`: Linux driver `synwave_fpga` of the signal FPGA over PCIe (`/dev/synwave0`): control frames through the mailboxes, heartbeat as given (it never beats by itself), DMA rings and buffers per channel, time, events and loading of a working image. It has no call that arms or unmutes. The register map of a unit is given at build time; the values in the repository are invented examples.
