@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.0.3] - FPGA driver, upgrade rehearsal and system hardening
+
 - New rehearsal in GitHub Actions (arm64 container, not the board): an installation of the latest published release with accounts and settings is upgraded to main, taken back and restored from a copy.
 - The installer asks for Node.js 22.13 or newer, the oldest one SYNWAVE-SERVER runs on; before, any 22 was accepted.
 - README and architecture page (eight languages) say that Node.js 22.13 or newer is needed and describe the FPGA driver, tried only against a simulated device.
