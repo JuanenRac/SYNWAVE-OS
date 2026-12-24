@@ -41,7 +41,7 @@ SYNWAVE-SERVER and SYNWAVE-STUDIO on a Raspberry Pi CM5 with Debian trixie (arm6
 
 ## One command
 
-On the machine (needs `git`, `python3`, `openssl` and the network). It installs, or updates what is installed, with the latest published releases; on a first installation it brings its own Node.js 22 and leaves the one of the system alone. It also installs `libfaad2` with apt when it is missing (sound of DAB+ in the software receiver of SYNWAVE-TOOLS); when that cannot be done it says so and installs the rest.
+On the machine (needs `git`, `python3`, `openssl` and the network). It installs, or updates what is installed, with the latest published releases; on a first installation it brings its own Node.js 22 and leaves the one of the system alone. It also installs `python3-numpy` (RF analyzer) and `libfaad2` (sound of DAB+ in the software receiver) with apt when they are missing.
 
 ```bash
 d=$(mktemp -d) && git clone -q --depth 1 https://github.com/JuanenRac/SYNWAVE-OS.git "$d" && sudo python3 "$d/tools/update_cm5.py" --lan --apply
@@ -53,6 +53,18 @@ Without `--apply` it only prints the plan. `--lan` opens Studio (port 8471) to t
 sudo python3 "$d/tools/update_cm5.py" --rollback --apply   # back to the version before
 python3 "$d/tools/update_cm5.py" --check                   # only check, changes nothing
 ```
+
+## DAB+ chain
+
+The same command then installs, each part from the latest release of its repository:
+
+| Part | What it leaves |
+|---|---|
+| SYNWAVE-MUX | service `synwave-stations` (`127.0.0.1:8480`, ETI on `9101`, EDI on `9100`, loopback only), with ffmpeg, ODR-AudioEnc (Debian `non-free`), ODR-PadEnc and alsa-utils; the server is pointed at it, so Studio and the screen create and edit the multiplex |
+| SYNWAVE-ENCODER | `synwave-encoderd` and `synwave-aacenc` in `/opt/synwave/encoder`, built on the machine; no service |
+| SYNWAVE-TOOLS | the command `synwave-tools receiver`, `inspector`, `convert` or `discover` |
+
+The stations service starts with ten example stations for laboratory tests only (see `docs/STATIONS.md` of SYNWAVE-MUX). There is no radio output. A part that cannot be installed is said and the command ends with an error; the rest stays. `--no-dab` leaves the three out. `--rollback` does not change them.
 
 ## RF analyzer (simulation)
 

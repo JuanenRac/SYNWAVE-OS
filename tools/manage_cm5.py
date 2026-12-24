@@ -179,6 +179,18 @@ def owned(installer: Installer) -> list[str]:
     return found
 
 
+# What the one command adds for the DAB+ chain, outside the units of this repository (/opt/synwave goes with the rest).
+STATIONS_UNIT = "etc/systemd/system/synwave-stations.service"
+STATIONS_DROP_IN = f"{DROP_INS}/stations.conf"
+TOOLS_COMMAND = "usr/local/bin/synwave-tools"
+
+
+def dab_files(installer: Installer) -> list[str]:
+    """The files of the DAB+ chain on this machine that carry the name of SYNWAVE."""
+    return [place for place in (STATIONS_UNIT, STATIONS_DROP_IN, TOOLS_COMMAND)
+            if installer.at(place).is_file() and "synwave" in installer.at(place).read_text(encoding="utf-8", errors="replace").lower()]
+
+
 def uninstall(installer: Installer, purge: bool, apply: bool) -> list[str]:
     units = owned(installer)
     prefix = installer.at("opt/synwave")
@@ -189,7 +201,11 @@ def uninstall(installer: Installer, purge: bool, apply: bool) -> list[str]:
         raise Refused("SYNWAVE is not installed here")
     users = purge and system_cm5.fixed_users(installer)
     lines = system_cm5.remove_all(installer, purge, False)
+    extra = dab_files(installer)
+    if STATIONS_UNIT in extra:
+        lines.append("stop and disable synwave-stations.service (DAB+ stations; its stations and saved multiplexes stay)")
     lines += [f"stop and disable {name}" for name in SERVICES]
+    lines += [f"remove /{place}" for place in extra]
     lines += [f"remove /{place}" for place in units] + [f"remove /{name}" for name in folders]
     if not purge:
         lines.append("keep /etc/synwave (settings, certificate, users file) and /var/lib/synwave (state); --purge removes them")
@@ -202,7 +218,9 @@ def uninstall(installer: Installer, purge: bool, apply: bool) -> list[str]:
     for name in SERVICES:
         if f"etc/systemd/system/{name}" in units:
             installer.command(["systemctl", "disable", "--now", name])
-    for place in units:
+    if STATIONS_UNIT in extra:
+        installer.command(["systemctl", "disable", "--now", "synwave-stations.service"])
+    for place in [*units, *extra]:
         installer.at(place).unlink()
     drop_ins = installer.at(DROP_INS)
     # A drop-in the owner added keeps its folder.

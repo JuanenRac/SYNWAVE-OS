@@ -6,6 +6,8 @@ All notable changes to this project are documented here.
 
 ### Added
 
+- `tools/update_cm5.py` leaves the whole DAB+ chain ready: the streaming stations service of SYNWAVE-MUX (ffmpeg, ODR-AudioEnc, ODR-PadEnc, alsa-utils) with the server pointed at it, the encoder programs of SYNWAVE-ENCODER and the SYNWAVE-TOOLS programs (command `synwave-tools`), each from its latest release; it also installs NumPy for the RF analyzer, checks every part and says what could not be installed. `--no-dab` leaves the chain out. No radio output.
+- `manage_cm5.py uninstall` also removes the stations service and the `synwave-tools` command; the installer no longer refuses a machine where the stations installer ran first.
 - `tools/update_cm5.py` installs `libfaad2` of the system with apt when it is missing, for the DAB+ sound of the software receiver of SYNWAVE-TOOLS; when it cannot, it says so and the rest is installed as before.
 - The installer also installs the RF analyzer when the signed wheel of SYNWAVE-RF-ANALYZER is beside the packages: service `synwave-analyzer` on `127.0.0.1:8472`, running in simulation (synthetic signal, receive only, marked as simulated), with `SYNWAVE_ANALYZER_URL` of the server pointed at it. It needs `python3-numpy`; without it, or without a signed wheel, the rest is installed as before. `manage_cm5.py analyzer off|on` switches it off and on, and upgrades keep that choice. Rehearsed in GitHub Actions (arm64 container, not the board).
 
