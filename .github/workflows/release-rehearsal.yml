@@ -1,0 +1,52 @@
+# SYNWAVE - installs and updates the latest published releases with one command on arm64 Debian trixie.
+# Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+# GPL-3.0-or-later - see LICENSE
+#
+# A container with systemd on an arm64 runner stands for the compute module. It is not the board: kernel, firmware,
+# storage and the network are those of the runner. Run it by hand after publishing a release.
+name: Release install rehearsal
+
+on:
+  pull_request:
+    paths:
+      - "tools/update_cm5.py"
+      - "tests/release_rehearsal/**"
+      - "tests/cm5_rehearsal/Dockerfile"
+      - ".github/workflows/release-rehearsal.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-rehearsal-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  rehearsal:
+    name: Clean install, update and way back with the published releases
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          package-manager-cache: false
+
+      - name: Install and update
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash tests/release_rehearsal/run.sh "$RUNNER_TEMP/release"
+
+      - name: What the services said
+        if: failure()
+        run: |
+          docker exec cm5 systemctl --no-pager --failed || true
+          docker exec cm5 journalctl --no-pager -n 120 || true
+          docker logs cm5 || true
