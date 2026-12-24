@@ -26,6 +26,7 @@ import sys
 from pathlib import Path
 
 import install_cm5
+import system_cm5
 from install_cm5 import INSTALLED, JOURNAL, REQUIRED, Installer, Refused
 
 SERVICES = ("synwave-update.path", "synwave-web.service", "synwave-server.service", "synwave-update.service")
@@ -147,13 +148,15 @@ def uninstall(installer: Installer, purge: bool, apply: bool) -> list[str]:
     folders = [name for name in PROGRAMS + (DATA if purge else ()) if os.path.lexists(installer.at(name))]
     if not units and not folders:
         raise Refused("SYNWAVE is not installed here")
-    lines = [f"stop and disable {name}" for name in SERVICES]
+    lines = system_cm5.remove_all(installer, purge, False)
+    lines += [f"stop and disable {name}" for name in SERVICES]
     lines += [f"remove /{place}" for place in units] + [f"remove /{name}" for name in folders]
     if not purge:
         lines.append("keep /etc/synwave (settings, certificate, users file) and /var/lib/synwave (state); --purge removes them")
     if not apply:
         return lines
     need_root(installer)
+    system_cm5.remove_all(installer, purge, True)
     for name in SERVICES:
         if f"etc/systemd/system/{name}" in units:
             installer.command(["systemctl", "disable", "--now", name])

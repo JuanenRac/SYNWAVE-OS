@@ -6,6 +6,9 @@ All notable changes to this project are documented here.
 
 ### Added
 
+- `tools/system_cm5.py`, optional system settings that the installer never applies by itself, each printed as a plan unless `--apply` is given and each with a way back: fixed users for the services; an nftables firewall that undoes itself unless confirmed (only the ports of SYNWAVE by default, everything with `--closed`); a WireGuard VPN that reaches Studio only; NTS time sources for chrony. Uninstalling switches them off.
+- `synwave-server` and `synwave-web` tell systemd they are ready when they answer (`Type=notify`), are started again when they stop answering, and have memory, CPU and restart limits.
+- `tools/build_image.sh` builds the base root file system (Debian trixie arm64) of the compute module. A new rehearsal in GitHub Actions builds it twice, compares the builds, installs on it and switches every optional setting on and off, seen from a second machine. Not a bootable card and not tried on a real machine.
 - `manage_cm5.py fingerprint` shows, without root, the SHA-256 fingerprint of the certificate as SYNWAVE-HMI writes it, checked against the certificate `synwave-web` presents; the installer prints it too. `docs/INSTALL.md` says how to pair a screen.
 - An upgrade copies the state of the server (without the history of the readings) to `/var/lib/synwave-update/data-before-upgrade` before the new version starts, also through the link systemd makes for the state folder, and puts it back when that version does not answer.
 

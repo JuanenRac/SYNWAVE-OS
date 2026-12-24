@@ -8,7 +8,10 @@ sources="$1"
 out="$(mkdir -p "$2" && cd "$2" && pwd)"
 mkdir -p "$out/synwave" "$out/nexuswave"
 version() { python3 -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["version"])' "$1"; }
-for name in SYNWAVE-SERVER SYNWAVE-STUDIO NEXUSWAVE-SERVER NEXUSWAVE-STUDIO; do
+# "synwave" as a third argument leaves NEXUSWAVE out.
+only="${3:-}"
+for name in SYNWAVE-SERVER SYNWAVE-STUDIO ${only:-NEXUSWAVE-SERVER NEXUSWAVE-STUDIO}; do
+  [ "$name" = synwave ] && continue
   (cd "$sources/$name" && npm ci --ignore-scripts --no-audit --no-fund && npm run build)
 done
 cd "$sources/SYNWAVE-SERVER"
@@ -16,6 +19,7 @@ tar -czf "$out/synwave/synwave-server-$(version synwave.project.json).tgz" dist 
 cd "$sources/SYNWAVE-STUDIO"
 tar -czf "$out/synwave/synwave-studio-$(version synwave.project.json).tgz" dist LICENSE
 cp "$sources/SYNWAVE-SERVER/tools/sign_package.mjs" "$sources/SYNWAVE-INFRA/scripts/backup_machine.py" "$out/synwave/"
+[ -z "$only" ] || exit 0
 cd "$sources/NEXUSWAVE-SERVER"
 tar -czf "$out/nexuswave/nexuswave-server-$(version nexuswave.project.json).tgz" dist package.json package-lock.json LICENSE
 cp -r deploy "$out/nexuswave/deploy"

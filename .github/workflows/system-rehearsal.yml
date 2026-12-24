@@ -1,0 +1,93 @@
+# SYNWAVE - builds the base image of the compute module and rehearses a clean installation on it.
+# Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+# GPL-3.0-or-later - see LICENSE
+#
+# A container with systemd on an arm64 runner stands for the compute module. It is not the board: kernel, firmware,
+# storage and the network are those of the runner. Every key and password is made for the run.
+name: System image and settings rehearsal
+
+on:
+  pull_request:
+    paths:
+      - "tools/**"
+      - "systemd/**"
+      - "config/**"
+      - "tests/system_rehearsal/**"
+      - "tests/cm5_rehearsal/build_packages.sh"
+      - ".github/workflows/system-rehearsal.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: system-rehearsal-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  rehearsal:
+    name: Build the image, install, switch on and off
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          package-manager-cache: false
+
+      - name: Fetch the programs
+        env:
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/sources"
+          for name in SYNWAVE-SERVER SYNWAVE-STUDIO SYNWAVE-INFRA; do
+            url="https://github.com/$GITHUB_REPOSITORY_OWNER/$name"
+            ref=main
+            if git ls-remote --exit-code --heads "$url" "refs/heads/$BRANCH" > /dev/null; then ref="$BRANCH"; fi
+            git clone --quiet --depth 1 --branch "$ref" "$url" "$RUNNER_TEMP/sources/$name"
+            echo "$name $ref $(git -C "$RUNNER_TEMP/sources/$name" rev-parse --short HEAD)"
+          done
+
+      - name: Build the packages
+        run: bash tests/cm5_rehearsal/build_packages.sh "$RUNNER_TEMP/sources" "$RUNNER_TEMP/packages" synwave
+
+      - name: Build the base image twice and compare
+        run: |
+          set -euo pipefail
+          docker run --rm --privileged --volume "$PWD:/work:ro" --volume "$RUNNER_TEMP/image:/out" debian:trixie bash -euo pipefail -c '
+            apt-get update -qq
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends mmdebstrap ca-certificates > /dev/null
+            bash /work/tools/build_image.sh /out/first
+            bash /work/tools/build_image.sh /out/second'
+          diff -u "$RUNNER_TEMP/image/first/packages.txt" "$RUNNER_TEMP/image/second/packages.txt"
+          diff -u "$RUNNER_TEMP/image/first/files.txt" "$RUNNER_TEMP/image/second/files.txt"
+          if cmp -s "$RUNNER_TEMP/image/first/rootfs.tar" "$RUNNER_TEMP/image/second/rootfs.tar"; then
+            echo "both builds are identical byte by byte"
+          else
+            echo "same packages and files; the archives differ"
+          fi
+
+      - name: Make the images of the rehearsal
+        run: |
+          set -euo pipefail
+          sudo modprobe wireguard
+          sudo cat "$RUNNER_TEMP/image/first/rootfs.tar" | docker import - synwave-base:ci
+          docker build --tag synwave-system:ci tests/system_rehearsal
+
+      - name: Install and switch every setting on and off
+        run: bash tests/system_rehearsal/run.sh "$RUNNER_TEMP/packages"
+
+      - name: What the services said
+        if: failure()
+        run: |
+          docker exec cm systemctl --no-pager --failed || true
+          docker exec cm journalctl --no-pager -n 150 || true
+          docker exec cm nft list ruleset || true
+          docker logs cm || true

@@ -11,8 +11,8 @@ files, settings, certificate and Node.js come back when the new ones do not answ
 cut; the state of the server is copied before its new version starts. The certificate is made once and then kept, so that
 a screen paired with its fingerprint keeps working (manage_cm5.py fingerprint shows it). On a first install it makes the token of the first
 administrator on the machine, in /etc/synwave/first-admin-token (root only); it is never printed. It writes under /opt/synwave, /etc/synwave,
-/var/lib/synwave-update and its own unit files, creates no user (the services use DynamicUser), never touches the
-firewall and starts nothing unless --start or --https is given. Packages have to be signed (see SYNWAVE-INFRA).
+/var/lib/synwave-update and its own unit files, creates no user (the services use DynamicUser; system_cm5.py
+changes that when asked), never touches the firewall and starts nothing unless --start or --https is given. Packages have to be signed (see SYNWAVE-INFRA).
 """
 from __future__ import annotations
 
@@ -53,6 +53,7 @@ UNITS = (
     ("systemd/synwave-update.path", "etc/systemd/system/synwave-update.path", 0o644),
     ("systemd/synwave-web.service", "etc/systemd/system/synwave-web.service", 0o644),
     ("tools/synwave_web.mjs", "opt/synwave/web/synwave_web.mjs", 0o644),
+    ("tools/synwave_ready.mjs", "opt/synwave/web/synwave_ready.mjs", 0o644),
 )
 SETTINGS = ("synwave.env", "update.env", "update-agent.env", "web.env")
 UNPACKED_MAX = 200 * 1024 * 1024
@@ -738,14 +739,14 @@ class Installer:
         self.command(["systemctl", "daemon-reload"])
         if self.options.start or self.options.https:
             self.command(["systemctl", "enable", "synwave-server.service"])
-            self.command(["systemctl", "restart", "synwave-server.service"])
+            self.restart("synwave-server.service")
             server = next(package for package in packages if package["component"] == "server")
             if not self.healthy(server["version"]):
                 self.write(self.at(INSTALLED), record, 0o644)
                 raise Refused("the server did not answer with the new version")
         if self.options.https:
             self.command(["systemctl", "enable", "synwave-web.service"])
-            self.command(["systemctl", "restart", "synwave-web.service"])
+            self.restart("synwave-web.service")
             # A started unit may still fail to listen: ask it over HTTPS before saying it is installed.
             if not self.web_healthy():
                 self.write(self.at(INSTALLED), record, 0o644)
