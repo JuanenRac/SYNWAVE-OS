@@ -60,13 +60,19 @@ if [ -n "$apply" ]; then
   sudo apt-get install -y git python3 openssl python3-numpy g++ || echo "WARNING: apt failed."
   [ -n "$chain" ] && { sudo apt-get install -y --no-upgrade mosquitto mosquitto-clients || echo "WARNING: apt failed for mosquitto."; }
 fi
-fetch() { rm -rf "$base/$1"; git clone -q --depth 1 "https://github.com/JuanenRac/$1.git" "$base/$1"; }
+fetch() { sudo rm -rf "$base/$1"; git clone -q --depth 1 "https://github.com/JuanenRac/$1.git" "$base/$1"; }
 step() {  # name, repo, script, options...
   name="$1"; repo="$2"; script="$3"; shift 3
   echo; echo "===== $name ====="
   if fetch "$repo" && sudo --preserve-env=GITHUB_TOKEN python3 "$base/$repo/$script" "$@" $apply; then res+=("$name: OK"); else res+=("$name: FAIL"); fi
 }
 step "SYNWAVE" SYNWAVE-OS tools/update_cm5.py --lan
+# SYNWAVE-MUX 0.0.6 installs the stations service without one of its files; a later release brings it.
+missing=/opt/synwave/dab/chain_cpu.py
+if [ -n "$apply" ] && [ -f /opt/synwave/dab/synwave_chain.py ] && [ ! -f "$missing" ]; then
+  source="$(sudo find /var/cache/synwave-install -path '*SYNWAVE-MUX*/tools/chain_cpu.py' | sort -V | tail -1)"
+  if [ -n "$source" ] && sudo install -m 644 "$source" "$missing" && sudo systemctl restart synwave-stations; then res+=("DAB CHAIN FILE: OK"); else res+=("DAB CHAIN FILE: FAIL"); fi
+fi
 step "NEXUSWAVE" NEXUSWAVE-SERVER deploy/update.py --lan
 [ -n "$chain" ] && step "SIMULATED FM CHAIN" NEXUSWAVE-NODE-IP-MPX deploy/install_chain.py
 if [ -n "$chain" ]; then
@@ -121,8 +127,7 @@ previous_chain_and_stations() {
   DEBIAN_FRONTEND=noninteractive apt-get install -y -qq g++ mosquitto mosquitto-clients > /dev/null || true
   u 'mkdir -p wave_install && git clone -q --depth 1 --branch v0.0.5 https://github.com/JuanenRac/SYNWAVE-MUX.git && sudo sh SYNWAVE-MUX/tools/install_stations.sh'
   u 'git clone -q --depth 1 --branch v0.0.4 https://github.com/JuanenRac/NEXUSWAVE-NODE-IP-MPX.git wave_install/NEXUSWAVE-NODE-IP-MPX
-     sudo python3 wave_install/NEXUSWAVE-NODE-IP-MPX/deploy/install_chain.py --apply
-     sudo python3 wave_install/NEXUSWAVE-NODE-IP-MPX/deploy/install_chain.py --link-studio --apply'
+     sudo python3 wave_install/NEXUSWAVE-NODE-IP-MPX/deploy/install_chain.py --apply'
 }
 
 # ------------------------------------------------------------- the guide
@@ -187,10 +192,10 @@ chain_readings() {
 }
 
 multiplex_files() {
-  u 'ls -l /var/lib/synwave-stations/chain/'
-  before="$(u 'stat -c %s /var/lib/synwave-stations/chain/out.eti /var/lib/synwave-stations/chain/out.edi | paste -s -d " "')"
+  u 'sudo ls -l /var/lib/synwave-stations/chain/'
+  before="$(u 'sudo stat -c %s /var/lib/synwave-stations/chain/out.eti /var/lib/synwave-stations/chain/out.edi | paste -s -d " "')"
   sleep 5
-  after="$(u 'stat -c %s /var/lib/synwave-stations/chain/out.eti /var/lib/synwave-stations/chain/out.edi | paste -s -d " "')"
+  after="$(u 'sudo stat -c %s /var/lib/synwave-stations/chain/out.eti /var/lib/synwave-stations/chain/out.edi | paste -s -d " "')"
   echo "eti and edi: $before -> $after"
   [ "$before" != "$after" ]
 }
@@ -212,7 +217,7 @@ receiver() {
 load() { u 'top -b -n 1 | head -30'; free -m; u 'command -v vcgencmd || echo "vcgencmd is not on a stand-in"'; }
 
 rds_order() {
-  nex_post /api/v1/nodes/ip-mpx-sim/rds '{"settings":"nexuswave-rds=1\npi=C201\nps=PRUEBA\nradiotext=Compute module test\nclock_time=on\n"}' | tee /tmp/rds
+  nex_post /api/v1/nodes/ip-mpx-sim/rds '{"settings":"nexuswave-rds=1\npi=C201\nps=PRUEBA\nradiotext=Compute module test\nclock=1\n"}' | tee /tmp/rds
   grep -q 'HTTP 202' /tmp/rds
   sleep 25
   nex_get /api/v1/commands | jq -c '.commands[0]'
@@ -269,6 +274,8 @@ monitoring_page() {
 
 second_run() {
   u 'sudo systemctl stop nexuswave-chain'
+  # The report the updater suggests leaves files of root in the folder that the command clears.
+  u 'sudo python3 ~/wave_install/SYNWAVE-OS/tools/diagnose_cm5.py > /dev/null'
   one_command
   syn_token > /dev/null
   nex_token > /dev/null
@@ -288,9 +295,9 @@ accounts_after_restart() {
 }
 back_synwave() { u 'sudo --preserve-env=GITHUB_TOKEN python3 ~/wave_install/SYNWAVE-OS/tools/update_cm5.py --rollback --apply'; syn_token > /dev/null; }
 back_nexuswave() { u 'sudo --preserve-env=GITHUB_TOKEN python3 ~/wave_install/NEXUSWAVE-SERVER/deploy/update.py --rollback --apply'; nex_token > /dev/null; }
-forward_again() { one_command; syn_token > /dev/null; nex_token > /dev/null; }
+forward_again() { write_one_command; one_command; syn_token > /dev/null; nex_token > /dev/null; }
 diagnosis() {
-  u 'rm -f synwave_diagnostico.txt; d=$(mktemp -d) && git clone -q --depth 1 https://github.com/JuanenRac/SYNWAVE-OS.git $d && sudo python3 $d/tools/diagnose_cm5.py | tee synwave_diagnostico.txt; rm -rf $d'
+  u 'rm -f synwave_diagnostico.txt; d=$(mktemp -d) && git clone -q --depth 1 https://github.com/JuanenRac/SYNWAVE-OS.git $d && sudo python3 $d/tools/diagnose_cm5.py | tee synwave_diagnostico.txt; sudo rm -rf $d'
   grep -q '^== end' $home/synwave_diagnostico.txt
 }
 
