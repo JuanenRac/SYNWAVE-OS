@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- Release rehearsal: a step by step case (`tests/release_rehearsal/guide.sh`) brings both ecosystems to a stand-in of the compute module as a normal user, over the releases before and on an empty machine, with the FM chain linked to Studio, a simulated transmitter node, restart and way back.
+
 ## [0.0.5] - Diagnosis report of the machine and update of the DAB+ chain
 
 - README (eight languages) and architecture page: what the repository does today and the current number of automated tests.
