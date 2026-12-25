@@ -5,9 +5,9 @@
 # GPL-3.0-or-later - see LICENSE
 # =============================================================================
 """Installs SYNWAVE-SERVER and SYNWAVE-STUDIO on a Linux arm64 machine that may already run other software, and the RF
-analyzer (SYNWAVE-RF-ANALYZER) when its signed wheel is beside the two packages. The analyzer is installed running IN
-SIMULATION (synthetic signal, everything it answers marked as simulated) and the server is pointed at it; it is receive
-only. manage_cm5.py analyzer off switches it off, and an upgrade keeps it off.
+analyzer (SYNWAVE-RF-ANALYZER) when its signed wheel is beside the two packages. The analyzer runs IN SIMULATION
+(synthetic signal, everything it answers marked as simulated) and is receive only. A new installation leaves it switched
+off: --start-analyzer or manage_cm5.py analyzer on switches it on. An upgrade keeps it as it is, on or off.
 
 Without --apply (or with --plan) it only prints what it would do. An upgrade is one step: the previous programs, unit
 files, settings, certificate and Node.js come back when the new ones do not answer, or on the next run when this one was
@@ -268,6 +268,8 @@ class Installer:
         self.new_node: str | None = None
         # Whether this run leaves the analyzer running, and why it cannot be installed here.
         self.analyzer = False
+        # A new analyzer nobody asked to start: installed, and marked as switched off.
+        self.analyzer_new_off = False
         self.analyzer_note: str | None = None
         # A root other than / is a staging tree: files are written, no command of the system is run.
         self.live = self.root == Path(self.root.anchor) and os.name == "posix"
@@ -381,7 +383,10 @@ class Installer:
             self.analyzer_note = self.analyzer_missing("analyzer" in known)
             if self.analyzer_note is None:
                 packages.append(wheel)
-        self.analyzer = ("analyzer" in known or any(p["component"] == "analyzer" for p in packages)) and not self.at(ANALYZER_OFF).exists()
+        brought = any(p["component"] == "analyzer" for p in packages)
+        self.analyzer_new_off = brought and "analyzer" not in known and not o.start_analyzer
+        self.analyzer = (("analyzer" in known or brought) and not self.analyzer_new_off
+                         and (o.start_analyzer or not self.at(ANALYZER_OFF).exists()))
         for package in packages:
             entry = known.get(package["component"])
             package["keep"] = bool(entry) and entry["version"] == package["version"]
@@ -490,6 +495,15 @@ class Installer:
             origins = [item.strip() for item in allowed.group(1).split(",") if item.strip()]
             if origin not in origins:
                 text = text[:allowed.start(1)] + ",".join([*origins, origin]) + text[allowed.end(1):]
+        # The certificate of the HTTPS front and its port: the server puts the fingerprint in the QR that pairs an app and
+        # in its discovery answer. Values already given are kept, except a port typed in this run.
+        for key, value, typed in (("SYNWAVE_CERT_FILE", f"/{CERTIFICATE}", False),
+                                  ("SYNWAVE_PUBLIC_PORT", str(self.options.https_port), "SYNWAVE_WEB_PORT" in self.given)):
+            found = re.search(rf"^{key}=(.*)$", text, flags=re.MULTILINE)
+            if found is None:
+                text = text + ("" if not text or text.endswith("\n") else "\n") + f"{key}={value}\n"
+            elif not found.group(1).strip() or typed:
+                text = text[:found.start()] + f"{key}={value}" + text[found.end():]
         return text
 
     def plan(self, packages: list[dict]) -> list[str]:
@@ -501,6 +515,8 @@ class Installer:
         lines.append(f"Node.js: {self.node()} (the system's own is not changed)")
         if self.analyzer_note:
             lines.append(f"the RF analyzer is left out: {self.analyzer_note}")
+        elif self.analyzer_new_off:
+            lines.append("the RF analyzer (simulation) is installed switched off (--start-analyzer, or manage_cm5.py analyzer on)")
         elif self.analyzer:
             lines.append(f"RF analyzer IN SIMULATION on 127.0.0.1:{ANALYZER_PORT} (synthetic signal, receive only), and the server "
                          "pointed at it; manage_cm5.py analyzer off switches it off")
@@ -521,7 +537,8 @@ class Installer:
                 lines.append(f"keep the existing /etc/synwave/{name}")
         current = self.at("etc/synwave/synwave.env")
         if current.is_file() and self.server_keys(current.read_text(encoding="utf-8")) != current.read_text(encoding="utf-8"):
-            lines.append("add the data folder, users file, proxy settings and web origin the server needs to /etc/synwave/synwave.env")
+            lines.append("add the data folder, users file, proxy settings, web origin and certificate the server needs to "
+                         "/etc/synwave/synwave.env")
         if self.at("etc/synwave/security.json").exists():
             lines.append("keep the existing /etc/synwave/security.json")
         else:
@@ -613,7 +630,7 @@ class Installer:
     def remember_state(self, known: dict) -> None:
         """What an upgrade is about to change, on disk before the first change."""
         files: dict[str, object] = {}
-        kept = [place for _, place, _ in UNITS] + [AGENT, CERTIFICATE, KEY, ANALYZER_SETTINGS]
+        kept = [place for _, place, _ in UNITS] + [AGENT, CERTIFICATE, KEY, ANALYZER_SETTINGS, ANALYZER_OFF]
         kept += [f"etc/synwave/{name}" for name in SETTINGS]
         for place in kept:
             path = self.at(place)
@@ -818,6 +835,10 @@ class Installer:
             self.write(current, self.server_keys(text).encode(), 0o644)
         self.first_administrator()
         self.analyzer_settings(packages)
+        if self.analyzer_new_off:
+            self.write(self.at(ANALYZER_OFF), b"installed switched off: manage_cm5.py analyzer on switches it on\n", 0o644)
+        elif self.options.start_analyzer:
+            self.at(ANALYZER_OFF).unlink(missing_ok=True)
         for package, folder in fresh:
             component = package["component"]
             agent = dict(package["files"]).get("dist/update-agent.mjs")
@@ -833,7 +854,8 @@ class Installer:
         record = json.dumps(known).encode()
         self.command(["systemctl", "daemon-reload"])
         if self.analyzer and (self.options.start or self.options.https):
-            self.start_analyzer(known["analyzer"]["version"])
+            # installed.json still tells what was there before this run.
+            self.start_analyzer(known["analyzer"]["version"], asked=self.options.start_analyzer or "analyzer" not in self.installed())
         if self.options.start or self.options.https:
             self.command(["systemctl", "enable", "synwave-server.service"])
             self.restart("synwave-server.service")
@@ -869,10 +891,19 @@ class Installer:
         except (OSError, ValueError, KeyError, TypeError):
             return ANALYZER_PORT
 
-    def start_analyzer(self, version: str) -> None:
-        """Enables and starts it. An analyzer that does not answer is said, and leaves the rest of SYNWAVE as it is."""
+    def unit_is(self, verb: str, unit: str) -> bool:
+        """systemctl is-enabled or is-active; in a staging tree every unit passes for both."""
+        return not self.live or run(["systemctl", verb, "--quiet", unit]).returncode == 0
+
+    def start_analyzer(self, version: str, asked: bool = True) -> None:
+        """Enables and starts it. Without being asked, one that was disabled stays disabled, and is only started again when
+        it is running. An analyzer that does not answer is said, and leaves the rest of SYNWAVE as it is."""
         try:
-            self.command(["systemctl", "enable", "synwave-analyzer.service"])
+            if asked or self.unit_is("is-enabled", "synwave-analyzer.service"):
+                self.command(["systemctl", "enable", "synwave-analyzer.service"])
+            elif not self.unit_is("is-active", "synwave-analyzer.service"):
+                print("[synwave] the RF analyzer is disabled and stays so")
+                return
             self.restart("synwave-analyzer.service")
         except Refused as error:
             print(f"[synwave] WARNING: the RF analyzer did not start ({error}): see journalctl -u synwave-analyzer")
@@ -941,6 +972,8 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--https-bind", help="address HTTPS listens on, the address of the machine to reach it from the network; default: the installed one, else 127.0.0.1")
     p.add_argument("--tls-cert", help="certificate to use instead of a self-signed one")
     p.add_argument("--tls-key", help="its private key")
+    p.add_argument("--start-analyzer", action="store_true",
+                   help="switch the RF analyzer (simulation) on; a new installation leaves it off, an upgrade keeps it as it is")
     node = p.add_mutually_exclusive_group()
     node.add_argument("--node", help=f"node program (22.13 or newer) the services use, with npm beside it; default: the installed one, else {NODE}")
     node.add_argument("--node-archive", help="official node-vX.Y.Z-linux-arm64.tar.xz to unpack into /opt/synwave, for SYNWAVE alone")

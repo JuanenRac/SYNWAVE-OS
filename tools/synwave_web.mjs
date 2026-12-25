@@ -105,6 +105,13 @@ async function site(request, response, path) {
 function pass(request, response) {
   const onward = httpRequest(target(request, onwardHeaders(request)), (answer) => {
     response.writeHead(answer.statusCode ?? 502, forwarded(answer.headers));
+    // An event stream (the level meters) goes on piece by piece: its headers at once, nothing held back to fill a packet.
+    if (String(answer.headers["content-type"] ?? "").startsWith("text/event-stream")) {
+      request.socket.setNoDelay(true);
+      response.flushHeaders();
+    }
+    // A stream the server cuts is cut for the client too, which then asks again; it must not look alive.
+    answer.on("close", () => (answer.complete ? undefined : response.destroy()));
     answer.pipe(response);
   });
   onward.on("error", () => (response.headersSent ? response.destroy() : plain(response, 502, "the server does not answer")));

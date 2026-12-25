@@ -4,6 +4,11 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- The server is told the certificate of the HTTPS front and its port (`SYNWAVE_CERT_FILE`, `SYNWAVE_PUBLIC_PORT`), so that the QR that pairs an app and the discovery answer carry the fingerprint; a value set by hand is kept.
+- The heavy services are no longer switched on unless asked: a new installation leaves the DAB+ stations service and the RF analyzer stopped and disabled (`update_cm5.py --start-stations`, `--start-analyzer`; `install_cm5.py --start-analyzer`), and an update keeps each as it was, on or off. New: `manage_cm5.py stations on|off`.
+- The one command builds the encoder of SYNWAVE before the stations service and, when the stations installer of SYNWAVE-MUX can use it, hands it over; ODR-AudioEnc stays as the fallback unless `--no-odr`.
+- Firewall: the discovery port (18546/udp) is let in only while discovery is on, and only for the networks of `--allow-from`.
+- HTTPS front: the level stream reaches the client piece by piece, and a stream the server cuts is cut for the client too.
 - Release rehearsal: a step by step case (`tests/release_rehearsal/guide.sh`) brings both ecosystems to a stand-in of the compute module as a normal user, over the releases before and on an empty machine, with the FM chain linked to Studio, a simulated transmitter node, restart and way back.
 
 ## [0.0.5] - Diagnosis report of the machine and update of the DAB+ chain

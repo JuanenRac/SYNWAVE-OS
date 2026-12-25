@@ -217,6 +217,28 @@ def from_networks(port: int, allowed: list, verb: str) -> list[str]:
     return rules
 
 
+def discovery_port(installer: Installer) -> int | None:
+    """The UDP port the apps find the server on, or None while discovery is off (as it comes): what an administrator
+    chose in Studio wins over the settings file."""
+    def read(relative: str) -> str:
+        try:
+            return installer.at(relative).read_text(encoding="utf-8")
+        except OSError:
+            return ""
+
+    settings = dict(re.findall(r"^(SYNWAVE_[A-Z_]+)=(.*)$", read("etc/synwave/synwave.env"), flags=re.MULTILINE))
+    on = settings.get("SYNWAVE_DISCOVERY", "").strip() in ("1", "true")
+    try:
+        chosen = json.loads(read(f"{STATE}/data/pairing.json") or "{}").get("discovery")
+    except (ValueError, AttributeError):
+        # A file the server cannot use leaves discovery off.
+        chosen = False
+    if isinstance(chosen, bool):
+        on = chosen
+    port = settings.get("SYNWAVE_DISCOVERY_PORT", "").strip() or "18546"
+    return int(port) if on and port.isdecimal() and 1 <= int(port) <= 65535 else None
+
+
 def ruleset(installer: Installer, options: argparse.Namespace) -> str:
     """The rules of SYNWAVE in a table of its own. By default they only guard the ports of SYNWAVE and leave the rest of
     the machine as it is; --closed turns away everything that is not listed."""
@@ -249,6 +271,15 @@ def ruleset(installer: Installer, options: argparse.Namespace) -> str:
             if not match or not 1 <= int(match.group(1)) <= 65535:
                 raise Refused(f"--keep-open takes a port as 8883/tcp, not {item}")
             rules.append(f"{match.group(2)} dport {match.group(1)} accept")
+    found = discovery_port(installer)
+    if found is not None:
+        # The server answers over IPv4 only.
+        local = ", ".join(str(net) for net in allowed if net.version == 4)
+        if options.closed and local:
+            rules.append(f"ip saddr {{ {local} }} udp dport {found} accept")
+        elif not options.closed:
+            where = f" ip saddr != {{ {local} }}" if local else ""
+            rules.append(f"meta nfproto ipv4{where} udp dport {found} drop")
     body = "".join(f"        {rule}\n" for rule in rules)
     return (f"{MARK}table inet synwave\ndelete table inet synwave\ntable inet synwave {{\n    chain input {{\n"
             f"        type filter hook input priority filter; policy {policy};\n{body}    }}\n}}\n")

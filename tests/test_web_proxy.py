@@ -25,7 +25,20 @@ class Upstream(BaseHTTPRequestHandler):
     def log_message(self, *_):
         pass
 
+    release = threading.Event()
+
     def answer(self):
+        if self.path == "/api/levels/stream":
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            self.wfile.write(b"event: hello\n\n")
+            self.wfile.flush()
+            # The second event only once the client has the first: a proxy that holds the stream back never gets there.
+            if self.release.wait(20):
+                self.wfile.write(b"event: levels\n\n")
+            self.close_connection = True
+            return
         if self.headers.get("Upgrade") == "websocket":
             self.send_response(101)
             self.send_header("Upgrade", "websocket")
@@ -124,6 +137,18 @@ class ProxyTest(unittest.TestCase):
         status, _, body = self.ask("/api/v1/me?a=1", "POST", b"data",
                                    {"Authorization": "Bearer t", "X-Forwarded-For": "10.0.0.1"})
         self.assertEqual((status, body), (200, b"POST /api/v1/me?a=1 Bearer t 127.0.0.1 data"))
+
+    def test_an_event_stream_is_passed_on_as_it_comes(self):
+        Upstream.release.clear()
+        self.addCleanup(Upstream.release.set)
+        connection = http.client.HTTPSConnection("localhost", self.port, context=self.context(), timeout=10)
+        self.addCleanup(connection.close)
+        connection.request("GET", "/api/levels/stream")
+        answer = connection.getresponse()
+        self.assertEqual(answer.getheader("Content-Type"), "text/event-stream")
+        self.assertEqual(answer.readline(), b"event: hello\n")
+        Upstream.release.set()
+        self.assertEqual(answer.read(), b"\nevent: levels\n\n")
 
     def test_the_live_channel_is_joined_and_keeps_its_origin(self):
         with socket.create_connection(("127.0.0.1", self.port), timeout=10) as raw:

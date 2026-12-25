@@ -128,7 +128,7 @@ def rollback(installer: Installer, component: str | None, apply: bool) -> list[s
     installer.write(installer.at(INSTALLED), json.dumps(known).encode(), 0o644)
     if "analyzer" in steps and not installer.at(ANALYZER_OFF).exists():
         installer.analyzer = True
-        installer.start_analyzer(steps["analyzer"]["version"])
+        installer.start_analyzer(steps["analyzer"]["version"], asked=False)
     if "server" in steps and installer.at(install_cm5.STATE_COPY).is_dir():
         lines.append(f"the state was not changed; its copy from before an upgrade is in /{install_cm5.STATE_COPY}")
     return lines
@@ -163,6 +163,20 @@ def analyzer(installer: Installer, on: bool, apply: bool) -> list[str]:
     installer.write(path, text.encode(), 0o644)
     if installer.live and install_cm5.run(["systemctl", "is-active", "--quiet", "synwave-server.service"]).returncode == 0:
         installer.restart("synwave-server.service")
+    return lines
+
+
+def stations(installer: Installer, on: bool, apply: bool) -> list[str]:
+    """Switches the DAB+ stations service (encoder and multiplexer of SYNWAVE-MUX) on or off, also for the next starts
+    of the machine. An update keeps what was chosen here. It has no radio output."""
+    if not installer.at(STATIONS_UNIT).is_file():
+        raise Refused("the DAB+ stations service is not installed here")
+    lines = ["enable and start synwave-stations (encoder and multiplexer, no radio output)" if on else
+             "stop and disable synwave-stations; updates keep it off"]
+    if not apply:
+        return lines
+    need_root(installer)
+    installer.command(["systemctl", "enable" if on else "disable", "--now", "synwave-stations.service"])
     return lines
 
 
@@ -251,9 +265,11 @@ def main(arguments: list[str] | None = None) -> int:
     back.add_argument("--component", choices=sorted(COMPONENTS))
     switch = actions.add_parser("analyzer", help="switch the RF analyzer (simulation) off or on again")
     switch.add_argument("state", choices=("off", "on"))
+    dab = actions.add_parser("stations", help="switch the DAB+ stations service (encoder and multiplexer) on or off")
+    dab.add_argument("state", choices=("off", "on"))
     remove = actions.add_parser("uninstall", help="remove what the installer put on the machine")
     remove.add_argument("--purge", action="store_true", help="also remove settings, certificate, users and state")
-    for action in (back, remove, switch):
+    for action in (back, remove, switch, dab):
         action.add_argument("--apply", action="store_true", help="do it; without it only the plan is printed")
         action.add_argument("--root", default="/", help="work on this folder instead of the system and run no system command")
     o = parser.parse_args(arguments)
@@ -266,6 +282,8 @@ def main(arguments: list[str] | None = None) -> int:
             lines = rollback(machine(o.root), o.component, o.apply)
         elif o.action == "analyzer":
             lines = analyzer(machine(o.root), o.state == "on", o.apply)
+        elif o.action == "stations":
+            lines = stations(machine(o.root), o.state == "on", o.apply)
         else:
             lines = uninstall(machine(o.root), o.purge, o.apply)
     except (Refused, OSError) as error:
@@ -273,7 +291,7 @@ def main(arguments: list[str] | None = None) -> int:
         return 1
     for line in lines:
         print(f"[synwave] {line}")
-    if o.action in ("rollback", "analyzer", "uninstall"):
+    if o.action in ("rollback", "analyzer", "stations", "uninstall"):
         print("[synwave] done" if o.apply else "[synwave] plan only: nothing was changed (--apply does it)")
     return 0
 

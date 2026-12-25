@@ -7,6 +7,7 @@
 """Installs or updates SYNWAVE with the latest published releases, checks the result and goes back.
 
     sudo python3 tools/update_cm5.py --lan --apply         # install, or update what is installed
+    sudo python3 tools/update_cm5.py --lan --apply --start-stations --start-analyzer   # and switch the heavy services on
     sudo python3 tools/update_cm5.py --rollback --apply    # back to the version before
     python3 tools/update_cm5.py --check                    # only look at what is installed (changes nothing)
 
@@ -17,11 +18,16 @@ verifies the signature of each package with the key below and puts the previous 
 not answer. The RF analyzer comes with them when its latest release carries a signed wheel: it runs in simulation. After --apply the checks run by
 themselves. Nothing here can make the equipment transmit.
 
-It then leaves the DAB+ chain of this computer ready, each part from the latest release of its repository: the streaming
+It then leaves the DAB+ chain of this computer ready, each part from the latest release of its repository: the encoder
+programs of SYNWAVE-ENCODER (built here, no service of their own, there before the stations are set up); the streaming
 stations service of SYNWAVE-MUX (ffmpeg, ODR-AudioEnc, ODR-PadEnc and alsa-utils from the Debian archive, the multiplexer
-built here), which the server is pointed at; the encoder programs of SYNWAVE-ENCODER (built here, no service of their own);
-and the SYNWAVE-TOOLS programs (command synwave-tools). ETI and EDI are its only outputs: there is no radio. A part that
+built here), which the server is pointed at; and the SYNWAVE-TOOLS programs (command synwave-tools). ETI and EDI are its only outputs: there is no radio. A part that
 cannot be installed is said, the others are installed and the command ends with an error. --no-dab leaves all three out.
+When the stations installer of SYNWAVE-MUX can use the encoder of SYNWAVE, it is given the one of the release; ODR stays
+as its fallback unless --no-odr.
+
+The heavy services are not switched on unless asked: a new installation leaves synwave-stations (--start-stations) and the
+RF analyzer (--start-analyzer) stopped and disabled, and an update keeps each as it was, on or off.
 
 It also installs NumPy and libfaad2 of the system with apt when they are missing (the RF analyzer and the sound of DAB+ in the
 software receiver need them). When that cannot be done, it says so and SYNWAVE is installed all the same.
@@ -263,21 +269,60 @@ def install_numpy(apply: bool) -> None:
 
 
 # ---------------------------------------------------------------- DAB+ chain
-def install_stations(work: Path, apply: bool) -> None:
-    """The streaming stations service of SYNWAVE-MUX: encoder, multiplexer and the API the server asks."""
+def unit_state(unit: str) -> tuple[bool, bool]:
+    """(enabled, active) of a unit; (False, False) for one that is not there."""
+    enabled, active = (subprocess.run(["systemctl", verb, "--quiet", unit], check=False).returncode == 0
+                       for verb in ("is-enabled", "is-active"))
+    return enabled, active
+
+
+def put_back(unit: str, before: tuple[bool, bool]) -> None:
+    """A unit that its installer enabled and started goes back to not running, or not enabled, as it was."""
+    enabled, active = before
+    for wanted, verb in ((active, "stop"), (enabled, "disable")):
+        if not wanted and subprocess.run(["systemctl", verb, unit], check=False, capture_output=True).returncode != 0:
+            raise Stop(f"cannot {verb} {unit}")
+
+
+def stations_options(script: Path, work: Path, odr: bool) -> list[str]:
+    """What this release of the stations installer understands of: our encoder from its release, and no ODR."""
+    text = read(str(script))
+    options = []
+    if "--encoder" in text:
+        options += ["--encoder", str(get_source("SYNWAVE-ENCODER", work, "CMakeLists.txt")[1])]
+    if not odr:
+        if "--no-odr" not in text:
+            raise Stop("this release of SYNWAVE-MUX has no --no-odr: it encodes with ODR-AudioEnc")
+        options.append("--no-odr")
+    return options
+
+
+def install_stations(work: Path, apply: bool, start: bool = False, odr: bool = True) -> None:
+    """The streaming stations service of SYNWAVE-MUX: encoder, multiplexer and the API the server asks. Its installer
+    starts it; unless start is asked it is left as it was before (a new one: stopped and disabled)."""
     version, top = get_source("SYNWAVE-MUX", work, "tools/install_stations.sh")
     if not apply:
-        say(f"plan: DAB+ stations service of SYNWAVE-MUX {version} (ffmpeg, odr-audioenc, odr-padenc, alsa-utils; no radio output)")
+        say(f"plan: DAB+ stations service of SYNWAVE-MUX {version} (encoder, multiplexer, ffmpeg, alsa-utils; no radio output)")
         return
     say(f"DAB+ stations service, SYNWAVE-MUX {version}")
-    if subprocess.run(["sh", str(top / "tools" / "install_stations.sh")], check=False, stdin=subprocess.DEVNULL).returncode != 0:
+    script = top / "tools" / "install_stations.sh"
+    command = ["sh", str(script), *stations_options(script, work, odr)]
+    before = unit_state("synwave-stations.service")
+    try:
+        done = subprocess.run(command, check=False, stdin=subprocess.DEVNULL)
+    finally:
+        if not start and Path(STATIONS_UNIT).is_file():
+            put_back("synwave-stations.service", before)
+    if done.returncode != 0:
         raise Stop("the stations service was not installed: see the lines above")
+    if not start and before != (True, True):
+        say("synwave-stations is not switched on: 'sudo python3 tools/manage_cm5.py stations on --apply' (or --start-stations)")
     if Path(STATIONS_HOME).is_dir():  # what the diagnosis reports
         (Path(STATIONS_HOME) / "VERSION").write_text(version + "\n", encoding="utf-8")
 
 
 def install_encoder(work: Path, apply: bool) -> None:
-    """The programs of SYNWAVE-ENCODER, built here. No service: the stations service encodes with ODR-AudioEnc."""
+    """The programs of SYNWAVE-ENCODER, built here. No service of their own: the chain and the stations run them."""
     version, top = get_source("SYNWAVE-ENCODER", work, "CMakeLists.txt")
     if not apply:
         say(f"plan: build SYNWAVE-ENCODER {version} into {ENCODER_HOME}, with alsa-utils for its sound card inputs")
@@ -322,13 +367,15 @@ def install_tools(work: Path, apply: bool) -> None:
     say(f"SYNWAVE-TOOLS {version} installed (command synwave-tools)")
 
 
-def install_dab(work: Path, apply: bool) -> list[str]:
+def install_dab(work: Path, apply: bool, start_stations: bool = False, odr: bool = True) -> list[str]:
     """The parts of the DAB+ chain, each on its own. Returns what could not be installed."""
     os.umask(0o022)
     failed = []
-    for name, step in (("stations service", install_stations), ("encoder", install_encoder), ("tools", install_tools)):
+    chosen = {key: value for key, value, default in (("start", start_stations, False), ("odr", odr, True)) if value != default}
+    # The encoder first: the stations service finds it in place when it is set up.
+    for name, step in (("encoder", install_encoder), ("stations service", install_stations), ("tools", install_tools)):
         try:
-            step(work, apply)
+            step(work, apply, **(chosen if step is install_stations else {}))
         except (Stop, OSError, tarfile.TarError, shutil.Error) as error:
             say(f"FAIL {name}: {error}")
             failed.append(name)
@@ -423,6 +470,8 @@ def analyzer_checks(version: str) -> list[tuple[bool, str]]:
         return [(True, "note: the RF analyzer is switched off (manage_cm5.py analyzer on)")]
     state = subprocess.run(["systemctl", "is-active", "synwave-analyzer.service"], capture_output=True, text=True,
                            check=False).stdout.strip()
+    if state != "active" and unit_state("synwave-analyzer.service") == (False, False):
+        return [(True, "note: the RF analyzer is disabled (manage_cm5.py analyzer on)")]
     try:
         port = int(json.loads(read(ANALYZER_SETTINGS))["listen_port"])
     except (ValueError, KeyError, TypeError):
@@ -444,6 +493,8 @@ def dab_checks() -> list[tuple[bool, str]]:
     results: list[tuple[bool, str]] = []
     if not Path(STATIONS_UNIT).is_file():
         results.append((True, "note: the DAB+ stations service is not installed here"))
+    elif unit_state("synwave-stations.service") == (False, False):
+        results.append((True, "note: the DAB+ stations service is installed and switched off (manage_cm5.py stations on)"))
     else:
         state = subprocess.run(["systemctl", "is-active", "synwave-stations.service"], capture_output=True, text=True,
                                check=False).stdout.strip()
@@ -487,6 +538,11 @@ def parser() -> argparse.ArgumentParser:
     mode.add_argument("--rollback", action="store_true", help="go back to the version that ran before")
     mode.add_argument("--check", action="store_true", help="only check what is installed")
     p.add_argument("--no-dab", action="store_true", help="leave out the DAB+ stations service, the encoder and the tools")
+    p.add_argument("--start-stations", action="store_true",
+                   help="switch the DAB+ stations service on (encoder and multiplexer); else it stays as it is, a new one off")
+    p.add_argument("--start-analyzer", action="store_true",
+                   help="switch the RF analyzer (simulation) on; else it stays as it is, a new one off")
+    p.add_argument("--no-odr", action="store_true", help="do not install ODR-AudioEnc and ODR-PadEnc, the fallback encoder")
     p.add_argument("--lan", action="store_true", help="Studio answers the network, not only this machine")
     p.add_argument("--public-host", help="name or address the browser uses; default: the address of this machine")
     p.add_argument("--work", help="folder for the downloads")
@@ -518,13 +574,16 @@ def main(arguments: list[str] | None = None) -> int:
                    "--public-host", options.public_host or own_address(), "--public-key", PUBLIC_KEY, "--https", *apply]
         if options.lan:
             command += ["--https-bind", "0.0.0.0"]
+        # An installer of an older release has no such option: it switches the analyzer on by itself.
+        if options.start_analyzer and "--start-analyzer" in read(str(tools / "install_cm5.py")):
+            command.append("--start-analyzer")
         if not Path(SERVER_UNIT).is_file():
             archive, digest = get_node(work)
             command += ["--node-archive", str(archive), "--node-sha256", digest]
         code = subprocess.run(command, check=False).returncode
         if code != 0:
             return code
-        failed = [] if options.no_dab else install_dab(work, options.apply)
+        failed = [] if options.no_dab else install_dab(work, options.apply, options.start_stations, not options.no_odr)
         if not options.apply:
             return 1 if failed else 0
         good = check_and_report() and not failed

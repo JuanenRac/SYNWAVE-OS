@@ -114,7 +114,8 @@ class InstallerTest(unittest.TestCase):
         self.assertEqual(self.settings()["SYNWAVE_TRUST_PROXY"], "0")
         self.assertEqual(self.run_installer("--apply", "--https")[0], 0)
         self.assertEqual(self.settings(), {"SYNWAVE_DATA_DIR": "/var/lib/synwave/mine", "SYNWAVE_TRUST_PROXY": "1",
-                                           "SYNWAVE_SECURITY_FILE": "/run/credentials/synwave-server.service/security.json"})
+                                           "SYNWAVE_SECURITY_FILE": "/run/credentials/synwave-server.service/security.json",
+                                           "SYNWAVE_CERT_FILE": "/etc/synwave/tls/server.crt", "SYNWAVE_PUBLIC_PORT": "8471"})
 
     def unit(self, name: str) -> str:
         return (self.root / "etc/systemd/system" / name).read_text(encoding="utf-8")
@@ -138,6 +139,31 @@ class InstallerTest(unittest.TestCase):
             code, out = self.run_installer("--apply", "--node", node)
             self.assertEqual(code, 1, node)
             self.assertIn("--node must be", out)
+
+    def test_the_server_is_told_the_certificate_and_port_the_apps_pair_with(self):
+        self.assertEqual(self.run_installer("--apply")[0], 0)
+        self.assertEqual((self.settings()["SYNWAVE_CERT_FILE"], self.settings()["SYNWAVE_PUBLIC_PORT"]),
+                         ("/etc/synwave/tls/server.crt", "8471"))
+        path = self.root / "etc/synwave/synwave.env"
+        text = path.read_text(encoding="utf-8").replace("SYNWAVE_PUBLIC_PORT=8471", "SYNWAVE_PUBLIC_PORT=443")
+        path.write_text(text, encoding="utf-8")
+        self.assertEqual(self.run_installer("--apply")[0], 0)
+        self.assertEqual(self.settings()["SYNWAVE_PUBLIC_PORT"], "443")
+        self.assertEqual(self.run_installer("--apply", "--https-port", "9443")[0], 0)
+        self.assertEqual(self.settings()["SYNWAVE_PUBLIC_PORT"], "9443")
+
+    def test_the_stations_service_is_switched_only_when_it_is_there_and_applied(self):
+        self.assertEqual(self.run_installer("--apply")[0], 0)
+        code, out = self.manage("stations", "on", "--root", str(self.root))
+        self.assertEqual(code, 1, out)
+        unit = self.root / "etc/systemd/system/synwave-stations.service"
+        unit.write_text("Description=SYNWAVE DAB+ streaming stations\n", encoding="utf-8")
+        code, out = self.manage("stations", "off", "--root", str(self.root))
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("systemctl", out)
+        code, out = self.manage("stations", "on", "--root", str(self.root), "--apply")
+        self.assertEqual(code, 0, out)
+        self.assertIn("systemctl enable --now synwave-stations.service", out)
 
     def test_apply_installs_and_leaves_everything_off(self):
         code, out = self.run_installer("--apply")
@@ -215,7 +241,14 @@ class InstallerTest(unittest.TestCase):
         self.wheel("1.0.0")
         code, out = self.run_installer("--apply", "--https")
         self.assertEqual(code, 0, out)
+        # A new analyzer is there but off: nobody asked for it.
+        self.assertNotIn("systemctl enable synwave-analyzer.service", out)
+        self.assertNotIn("SYNWAVE_ANALYZER_URL", self.settings())
+        self.assertTrue((self.root / "etc/synwave/analyzer.off").is_file())
+        code, out = self.run_installer("--apply", "--https", "--start-analyzer")
+        self.assertEqual(code, 0, out)
         self.assertIn("systemctl enable synwave-analyzer.service", out)
+        self.assertFalse((self.root / "etc/synwave/analyzer.off").exists())
         self.assertEqual(self.settings()["SYNWAVE_ANALYZER_URL"], "http://127.0.0.1:8472")
         self.assertIn("serve --synthetic\n", self.unit("synwave-analyzer.service"))
         settings = json.loads((self.root / "etc/synwave/analyzer.json").read_text(encoding="utf-8"))

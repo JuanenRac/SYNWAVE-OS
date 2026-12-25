@@ -79,7 +79,7 @@ fetch() { git clone -q --depth 1 "https://github.com/JuanenRac/$1.git" "/root/wa
 mkdir -p /root/wave_install
 
 step "SYNWAVE"
-$command --lan --apply
+$command --lan --apply --start-stations --start-analyzer
 step "NEXUSWAVE"
 fetch NEXUSWAVE-SERVER
 python3 /root/wave_install/NEXUSWAVE-SERVER/deploy/update.py --lan --apply
