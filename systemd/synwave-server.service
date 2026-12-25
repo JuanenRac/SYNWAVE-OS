@@ -6,16 +6,19 @@
 [Unit]
 Description=SYNWAVE server
 After=network.target
-# Five failures in ten minutes and it stays stopped, to be looked at.
+# Ten starts in ten minutes and it stays stopped, to be looked at. An administrator may restart it from Studio, and the
+# server takes no such order in the 75 seconds after a start, so that those orders alone never reach this.
 StartLimitIntervalSec=600
-StartLimitBurst=5
+StartLimitBurst=10
 
 [Service]
 # Ready means that it answers, not that the process exists (synwave_ready.mjs).
 Type=notify
 NotifyAccess=all
 WatchdogSec=30
-Environment=NODE_OPTIONS=--import=/opt/synwave/web/synwave_ready.mjs SYNWAVE_READY=server
+# SYNWAVE_RESTART_ENABLED: an administrator may restart the server from Studio (0 in synwave.env stops it, the file of
+# EnvironmentFile wins). SYNWAVE_CONTROL_DIR: where the server leaves the request to switch the RF analyzer.
+Environment=NODE_OPTIONS=--import=/opt/synwave/web/synwave_ready.mjs SYNWAVE_READY=server SYNWAVE_RESTART_ENABLED=1 SYNWAVE_CONTROL_DIR=/var/lib/synwave/control
 DynamicUser=yes
 EnvironmentFile=/etc/synwave/synwave.env
 ExecStart=/usr/bin/node /opt/synwave/server/dist/server.mjs

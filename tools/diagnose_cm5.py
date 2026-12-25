@@ -28,7 +28,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import update_cm5  # noqa: E402
 
-UNITS = ("synwave-server", "synwave-web", "synwave-analyzer", "synwave-stations", "synwave-update.path",
+UNITS = ("synwave-server", "synwave-web", "synwave-analyzer", "synwave-stations", "synwave-update.path", "synwave-control.path",
          "nexuswave-server", "nexuswave-web", "nexuswave-chain")
 PORTS = {8470: "synwave server", 8471: "Studio HTTPS", 8472: "RF analyzer", 8480: "DAB+ stations", 9100: "EDI",
          9101: "ETI", 18543: "NEXUSWAVE HTTPS"}

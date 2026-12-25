@@ -10,9 +10,10 @@
     python3 tools/manage_cm5.py fingerprint                                                 # no root, changes nothing
     sudo python3 tools/manage_cm5.py rollback [--component server|studio|analyzer] --apply
     sudo python3 tools/manage_cm5.py analyzer off|on --apply                                 # the RF analyzer (simulation)
+    sudo python3 tools/manage_cm5.py updates off|on --apply                                  # the update agent
     sudo python3 tools/manage_cm5.py uninstall [--purge] --apply
 
-Without --apply, rollback, analyzer and uninstall only print what they would do. Uninstall removes the programs, the own Node.js
+Without --apply, rollback, analyzer, updates and uninstall only print what they would do. Uninstall removes the programs, the own Node.js
 and the synwave-* units; settings, certificate, users and state stay unless --purge is given. Nothing outside the folders
 and units of SYNWAVE is touched.
 """
@@ -29,13 +30,13 @@ from pathlib import Path
 
 import install_cm5
 import system_cm5
-from install_cm5 import (ANALYZER_OFF, ANALYZER_UNIT, ANALYZER_URL, COMPONENTS, INSTALLED, JOURNAL, REQUIRED,
-                         Installer, Refused)
+from install_cm5 import (AGENT_SETTINGS, ANALYZER_OFF, ANALYZER_UNIT, ANALYZER_URL, COMPONENTS, INSTALLED, JOURNAL,
+                         REQUIRED, UPDATES_OFF, Installer, Refused)
 
 SERVICES = ("synwave-update.path", "synwave-web.service", "synwave-server.service", "synwave-update.service",
-            "synwave-analyzer.service")
+            "synwave-analyzer.service", "synwave-control.path", "synwave-control.service")
 DROP_INS = "etc/systemd/system/synwave-server.service.d"
-PROGRAMS = ("opt/synwave", "var/lib/synwave-update")
+PROGRAMS = ("opt/synwave", "var/lib/synwave-update", "var/lib/synwave-control")
 # With DynamicUser the state lives in private/ and var/lib/synwave is a link to it.
 DATA = ("var/lib/synwave", "var/lib/private/synwave", "var/lib/synwave-analyzer", "var/lib/private/synwave-analyzer",
         "etc/synwave")
@@ -167,6 +168,26 @@ def analyzer(installer: Installer, on: bool, apply: bool) -> list[str]:
     return lines
 
 
+def updates(installer: Installer, on: bool, apply: bool) -> list[str]:
+    """Lets the update agent install, or not. An upgrade keeps what was chosen here. Whether the server takes packages at
+    all is chosen by an administrator in Studio."""
+    if not installer.at(AGENT_SETTINGS).is_file():
+        raise Refused("SYNWAVE is not installed here")
+    lines = (["let the update agent install signed releases"] if on else
+             ["the update agent installs nothing; upgrades keep it off"])
+    if not apply:
+        return lines
+    need_root(installer)
+    if on:
+        installer.at(UPDATES_OFF).unlink(missing_ok=True)
+        installer.update_agent(True)
+        installer.watch_requests()
+    else:
+        installer.write(installer.at(UPDATES_OFF), b"switched off with manage_cm5.py updates off\n", 0o644)
+        installer.update_agent(False)
+    return lines
+
+
 def stations(installer: Installer, on: bool, apply: bool) -> list[str]:
     """Switches the DAB+ stations service (encoder and multiplexer of SYNWAVE-MUX) on or off, also for the next starts
     of the machine. An update keeps what was chosen here. It has no radio output."""
@@ -266,11 +287,13 @@ def main(arguments: list[str] | None = None) -> int:
     back.add_argument("--component", choices=sorted(COMPONENTS))
     switch = actions.add_parser("analyzer", help="switch the RF analyzer (simulation) off or on again")
     switch.add_argument("state", choices=("off", "on"))
+    agent = actions.add_parser("updates", help="let the update agent install, or not")
+    agent.add_argument("state", choices=("off", "on"))
     dab = actions.add_parser("stations", help="switch the DAB+ stations service (encoder and multiplexer) on or off")
     dab.add_argument("state", choices=("off", "on"))
     remove = actions.add_parser("uninstall", help="remove what the installer put on the machine")
     remove.add_argument("--purge", action="store_true", help="also remove settings, certificate, users and state")
-    for action in (back, remove, switch, dab):
+    for action in (back, remove, switch, agent, dab):
         action.add_argument("--apply", action="store_true", help="do it; without it only the plan is printed")
         action.add_argument("--root", default="/", help="work on this folder instead of the system and run no system command")
     o = parser.parse_args(arguments)
@@ -283,6 +306,8 @@ def main(arguments: list[str] | None = None) -> int:
             lines = rollback(machine(o.root), o.component, o.apply)
         elif o.action == "analyzer":
             lines = analyzer(machine(o.root), o.state == "on", o.apply)
+        elif o.action == "updates":
+            lines = updates(machine(o.root), o.state == "on", o.apply)
         elif o.action == "stations":
             lines = stations(machine(o.root), o.state == "on", o.apply)
         else:
@@ -292,7 +317,7 @@ def main(arguments: list[str] | None = None) -> int:
         return 1
     for line in lines:
         print(f"[synwave] {line}")
-    if o.action in ("rollback", "analyzer", "stations", "uninstall"):
+    if o.action in ("rollback", "analyzer", "updates", "stations", "uninstall"):
         print("[synwave] done" if o.apply else "[synwave] plan only: nothing was changed (--apply does it)")
     return 0
 

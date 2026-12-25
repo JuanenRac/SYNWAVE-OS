@@ -22,7 +22,8 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 import install_cm5  # noqa: E402
-import manage_cm5  # noqa: E402
+import manage_cm5
+import synwave_control  # noqa: E402
 
 
 @unittest.skipUnless(os.name == "posix" and shutil.which("openssl"), "the installer is for Linux and needs openssl")
@@ -178,7 +179,10 @@ class InstallerTest(unittest.TestCase):
         self.assertIn("SYNWAVE_ALLOWED_ORIGINS=https://synwave.local:8471\n", settings)
         self.assertIn("SYNWAVE_WEB_HOST=127.0.0.1\n", (self.root / "etc/synwave/web.env").read_text(encoding="utf-8"))
         agent = (self.root / "etc/synwave/update-agent.env").read_text(encoding="utf-8")
-        self.assertIn("SYNWAVE_AGENT_ENABLED=0\n", agent)
+        # Ready for signed releases; the server takes none while its own switches are off.
+        self.assertIn("SYNWAVE_AGENT_ENABLED=1\n", agent)
+        for switch in ("SYNWAVE_UPDATE_UPLOAD=0\n", "SYNWAVE_UPDATE_GITHUB=0\n"):
+            self.assertIn(switch, (self.root / "etc/synwave/update.env").read_text(encoding="utf-8"))
         self.assertIn(f"SYNWAVE_UPDATE_PUBLIC_KEY={self.public}\n", agent)
         self.assertEqual(self.installed()["studio"], {"version": "1.0.0", "folder": "studio-1.0.0"})
 
@@ -283,6 +287,52 @@ class InstallerTest(unittest.TestCase):
         code, out = self.run_installer("--apply")
         self.assertEqual(code, 1)
         self.assertIn("signature", out)
+
+    def test_the_update_agent_can_be_kept_off_and_an_upgrade_keeps_it_so(self):
+        agent = self.root / "etc/synwave/update-agent.env"
+        code, out = self.run_installer("--apply", "--https")
+        self.assertEqual(code, 0, out)
+        self.assertIn("systemctl enable synwave-update.service synwave-update.path synwave-control.path", out)
+        code, out = self.manage("updates", "off", "--apply", "--root", str(self.root))
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.run_installer("--apply", "--https")[0], 0)
+        self.assertIn("SYNWAVE_AGENT_ENABLED=0\n", agent.read_text(encoding="utf-8"))
+        code, out = self.manage("updates", "on", "--apply", "--root", str(self.root))
+        self.assertEqual(code, 0, out)
+        self.assertIn("SYNWAVE_AGENT_ENABLED=1\n", agent.read_text(encoding="utf-8"))
+        self.assertFalse((self.root / "etc/synwave/updates.off").exists())
+
+    def test_the_request_of_the_server_switches_the_analyzer(self):
+        self.wheel("1.0.0")
+        self.assertEqual(self.run_installer("--apply", "--https")[0], 0)
+        for name in ("synwave_control.py", "manage_cm5.py", "install_cm5.py", "system_cm5.py"):
+            self.assertTrue((self.root / "opt/synwave/control" / name).is_file(), name)
+        request = self.root / "var/lib/synwave/control/analyzer.json"
+        report = self.root / "var/lib/synwave-control/report.json"
+        request.parent.mkdir(parents=True)
+
+        def order(text: str) -> tuple[int, str]:
+            request.write_text(text, encoding="utf-8")
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                code = synwave_control.main(str(self.root))
+            self.assertFalse(request.exists(), "an order is done once")
+            return code, out.getvalue()
+
+        code, out = order('{"on": true}')
+        self.assertEqual(code, 0, out)
+        self.assertIn("systemctl enable synwave-analyzer.service", out)
+        self.assertEqual(self.settings()["SYNWAVE_ANALYZER_URL"], "http://127.0.0.1:8472")
+        self.assertFalse((self.root / "etc/synwave/analyzer.off").exists())
+        done = json.loads(report.read_text(encoding="utf-8"))
+        self.assertEqual((done["on"], done["ok"]), (True, True))
+        code, out = order('{"on": false}')
+        self.assertEqual(code, 0, out)
+        self.assertTrue((self.root / "etc/synwave/analyzer.off").is_file())
+        for nonsense in ('{"on": "yes"}', "[1]", "{", '{"on": true}' + " " * 2000):
+            code, out = order(nonsense)
+            self.assertIn("no order to do", out)
+        self.assertTrue((self.root / "etc/synwave/analyzer.off").is_file())
 
     def test_an_older_version_is_refused(self):
         self.package("server", "1.0.1")

@@ -1,0 +1,25 @@
+# =============================================================================
+# SYNWAVE - systemd/synwave-control.service
+# Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+# GPL-3.0-or-later - see LICENSE
+# =============================================================================
+# One run for the request the server left: switches the RF analyzer (simulation)
+# on or off. Started by synwave-control.path.
+[Unit]
+Description=SYNWAVE service switch
+After=network.target
+
+[Service]
+Type=oneshot
+Environment=PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 /opt/synwave/control/synwave_control.py
+# How the last request ended, read by the server.
+StateDirectory=synwave-control
+StateDirectoryMode=0755
+UMask=0022
+TimeoutStartSec=300
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/etc/synwave -/var/lib/private/synwave -/var/lib/synwave
+ProtectHome=yes
+PrivateTmp=yes

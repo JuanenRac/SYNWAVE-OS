@@ -7,7 +7,10 @@
 """Installs SYNWAVE-SERVER and SYNWAVE-STUDIO on a Linux arm64 machine that may already run other software, and the RF
 analyzer (SYNWAVE-RF-ANALYZER) when its signed wheel is beside the two packages. The analyzer runs IN SIMULATION
 (synthetic signal, everything it answers marked as simulated) and is receive only. A new installation leaves it switched
-off: --start-analyzer or manage_cm5.py analyzer on switches it on. An upgrade keeps it as it is, on or off.
+off: --start-analyzer, Studio or manage_cm5.py analyzer on switches it on. An upgrade keeps it as it is, on or off.
+
+The update agent is ready to install signed releases, and the server takes none until an administrator switches a way of
+updating on in Studio; manage_cm5.py updates off keeps the agent from installing, also through upgrades.
 
 Without --apply (or with --plan) it only prints what it would do. An upgrade is one step: the previous programs, unit
 files, settings, certificate and Node.js come back when the new ones do not answer, or on the next run when this one was
@@ -59,6 +62,11 @@ ANALYZER_UNIT = "etc/systemd/system/synwave-analyzer.service"
 ANALYZER_SETTINGS = "etc/synwave/analyzer.json"
 ANALYZER_OFF = "etc/synwave/analyzer.off"
 ANALYZER_URL = f"http://127.0.0.1:{ANALYZER_PORT}"
+AGENT_SETTINGS = "etc/synwave/update-agent.env"
+# There while the owner of the machine chose that the update agent installs nothing.
+UPDATES_OFF = "etc/synwave/updates.off"
+# Watched for a request of the server: they are started with it.
+PATH_UNITS = ("synwave-update.path", "synwave-control.path")
 # (file in this repository, place on the machine, mode)
 UNITS = (
     ("systemd/synwave-server.service", "etc/systemd/system/synwave-server.service", 0o644),
@@ -70,6 +78,12 @@ UNITS = (
     ("systemd/synwave-analyzer.service", ANALYZER_UNIT, 0o644),
     ("tools/synwave_web.mjs", "opt/synwave/web/synwave_web.mjs", 0o644),
     ("tools/synwave_ready.mjs", "opt/synwave/web/synwave_ready.mjs", 0o644),
+    ("systemd/synwave-control.service", "etc/systemd/system/synwave-control.service", 0o644),
+    ("systemd/synwave-control.path", "etc/systemd/system/synwave-control.path", 0o644),
+    ("tools/synwave_control.py", "opt/synwave/control/synwave_control.py", 0o644),
+    ("tools/manage_cm5.py", "opt/synwave/control/manage_cm5.py", 0o644),
+    ("tools/install_cm5.py", "opt/synwave/control/install_cm5.py", 0o644),
+    ("tools/system_cm5.py", "opt/synwave/control/system_cm5.py", 0o644),
 )
 SETTINGS = ("synwave.env", "update.env", "update-agent.env", "web.env")
 UNPACKED_MAX = 200 * 1024 * 1024
@@ -554,7 +568,12 @@ class Installer:
         lines.append("enable synwave-web (HTTPS)" if o.https else "HTTPS stays off")
         if self.installed() and any(p["component"] == "server" and not p["keep"] for p in packages):
             lines.append(f"copy the state of the server, without its history, to /{STATE_COPY}")
-        lines.append("signing in is needed to read any data; updates stay off; firewall untouched")
+        if self.at(UPDATES_OFF).exists():
+            lines.append("the update agent stays switched off (manage_cm5.py updates on)")
+        else:
+            lines.append("the update agent is ready for signed releases; the server takes none until an administrator switches "
+                         "updating on in Studio")
+        lines.append("signing in is needed to read any data; firewall untouched")
         return lines
 
     # ---------------------------------------------------------------- apply
@@ -630,7 +649,7 @@ class Installer:
     def remember_state(self, known: dict) -> None:
         """What an upgrade is about to change, on disk before the first change."""
         files: dict[str, object] = {}
-        kept = [place for _, place, _ in UNITS] + [AGENT, CERTIFICATE, KEY, ANALYZER_SETTINGS, ANALYZER_OFF]
+        kept = [place for _, place, _ in UNITS] + [AGENT, CERTIFICATE, KEY, ANALYZER_SETTINGS, ANALYZER_OFF, UPDATES_OFF]
         kept += [f"etc/synwave/{name}" for name in SETTINGS]
         for place in kept:
             path = self.at(place)
@@ -834,6 +853,8 @@ class Installer:
         if self.server_keys(text) != text:
             self.write(current, self.server_keys(text).encode(), 0o644)
         self.first_administrator()
+        if not self.at(UPDATES_OFF).exists():
+            self.update_agent(True)
         self.analyzer_settings(packages)
         if self.analyzer_new_off:
             self.write(self.at(ANALYZER_OFF), b"installed switched off: manage_cm5.py analyzer on switches it on\n", 0o644)
@@ -859,6 +880,7 @@ class Installer:
         if self.options.start or self.options.https:
             self.command(["systemctl", "enable", "synwave-server.service"])
             self.restart("synwave-server.service")
+            self.watch_requests()
             server = next(package for package in packages if package["component"] == "server")
             if not self.healthy(server["version"]):
                 self.write(self.at(INSTALLED), record, 0o644)
@@ -871,6 +893,24 @@ class Installer:
                 self.write(self.at(INSTALLED), record, 0o644)
                 raise Refused("Studio over HTTPS does not answer: see journalctl -u synwave-web")
         self.write(self.at(INSTALLED), record, 0o644)
+
+    def update_agent(self, on: bool) -> None:
+        """Whether the agent installs what the server asks for. It only takes packages signed with its own key."""
+        path = self.at(AGENT_SETTINGS)
+        text = path.read_text(encoding="utf-8")
+        line = f"SYNWAVE_AGENT_ENABLED={int(on)}"
+        changed, found = re.subn(r"^SYNWAVE_AGENT_ENABLED=.*$", line, text, flags=re.MULTILINE)
+        if not found:
+            changed = text + ("" if not text or text.endswith("\n") else "\n") + line + "\n"
+        if changed != text:
+            self.write(path, changed.encode(), 0o644)
+
+    def watch_requests(self) -> None:
+        """The units that do what the server cannot: an update and the switch of the analyzer. The update service also
+        runs at boot, to undo a run that was cut."""
+        self.command(["systemctl", "enable", "synwave-update.service", *PATH_UNITS])
+        for unit in PATH_UNITS:
+            self.restart(unit)
 
     def analyzer_settings(self, packages: list[dict]) -> None:
         """The settings of the analyzer, made once from the ones it ships, with the port of this installation."""
