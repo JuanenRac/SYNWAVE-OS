@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.0.6] - Heavy services off unless asked, own encoder installed and discovery in the firewall
+
 - The RF analyzer service has a home folder of its own (`/var/lib/synwave-analyzer`) for its calibration profiles; without it a current analyzer stopped at start.
 - The server is told the certificate of the HTTPS front and its port (`SYNWAVE_CERT_FILE`, `SYNWAVE_PUBLIC_PORT`), so that the QR that pairs an app and the discovery answer carry the fingerprint; a value set by hand is kept.
 - The heavy services are no longer switched on unless asked: a new installation leaves the DAB+ stations service and the RF analyzer stopped and disabled (`update_cm5.py --start-stations`, `--start-analyzer`; `install_cm5.py --start-analyzer`), and an update keeps each as it was, on or off. New: `manage_cm5.py stations on|off`.
