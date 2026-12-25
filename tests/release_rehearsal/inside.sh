@@ -69,7 +69,8 @@ if [ "${1:-}" = both ]; then
 fi
 
 folder="/older/${2:?the older installation}"
-[ "${3:-}" != dab ] || update="${update% --no-dab}"
+# Its stations service is switched on: the report at the end reads it.
+[ "${3:-}" != dab ] || update="${update% --no-dab} --start-stations"
 step "an older installation ($2), made with the installer of its time"
 openssl genpkey -algorithm ed25519 -out /root/key.pem
 mkdir /root/older

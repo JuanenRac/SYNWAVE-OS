@@ -152,6 +152,15 @@ check_fingerprint() {
   [ ! -s /root/fingerprint ] || is "$(shown_fingerprint)" "$(cat /root/fingerprint)" "fingerprint kept"
 }
 
+# What the server puts in the QR that pairs an app: the certificate and the port of the HTTPS front.
+check_pairing() {
+  local found
+  found="$(curl -fsS --retry 30 --retry-delay 1 --retry-all-errors --cacert "$synca" -H "authorization: Bearer $(syn_login)" "$syn/api/pairing/settings")"
+  is "$(jq -r '.data.cert_fingerprint' <<< "$found")" "$(shown_fingerprint | tr -d ':' | tr 'A-F' 'a-f')" "fingerprint in the pairing QR"
+  is "$(jq -r '.data.public_port' <<< "$found")" 8471 "port in the pairing QR"
+  is "$(jq -r '.data.pairing, .data.discovery' <<< "$found" | paste -s -d ' ')" "false true" "pairing and discovery as they come"
+}
+
 # An upgrade that does not answer, one that does, the way back, the backup of the state and the uninstall.
 check_lifecycle() {
   public="$(cat /root/public)"
@@ -195,7 +204,7 @@ check_lifecycle() {
     systemctl is-active --quiet "$unit" || die "$unit stopped with the uninstall of SYNWAVE"
   done
   [ -f /etc/synwave/security.json ] && [ -f /var/lib/synwave/data/users.json ] || die "data was removed without --purge"
-  install_synwave --apply --https --https-bind 0.0.0.0 --node-archive "$archive" --node-sha256 "$archive_sha"
+  install_synwave --apply --https --https-bind 0.0.0.0 --node-archive "$archive" --node-sha256 "$archive_sha" --start-analyzer
   all_active
   check_sessions
   check_fingerprint
@@ -291,7 +300,7 @@ step "SYNWAVE: plan, install with a Node.js of its own on this computer only, th
 python3 /work/tools/manage_cm5.py verify --packages /root/synwave --public-key "$public"
 install_synwave --node-archive "$archive" --node-sha256 "$archive_sha" --plan --https
 [ ! -e /opt/synwave ] || die "a plan wrote something"
-install_synwave --node-archive "$archive" --node-sha256 "$archive_sha" --apply --start | tee /root/syn1.log
+install_synwave --node-archive "$archive" --node-sha256 "$archive_sha" --apply --start --start-analyzer | tee /root/syn1.log
 install_synwave --apply --https --https-bind 0.0.0.0 | tee /root/syn2.log
 
 step "NEXUSWAVE: plan, then install beside it"
@@ -322,6 +331,7 @@ is "$(status --cacert "$nexca" -H "authorization: Bearer $nextoken" -H 'content-
 check_sessions
 check_analyzer
 check_fingerprint
+check_pairing
 shown_fingerprint > /root/fingerprint
 
 step "a second run of both installers keeps settings, certificates and accounts"

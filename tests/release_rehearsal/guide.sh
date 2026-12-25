@@ -64,15 +64,10 @@ fetch() { sudo rm -rf "$base/$1"; git clone -q --depth 1 "https://github.com/Jua
 step() {  # name, repo, script, options...
   name="$1"; repo="$2"; script="$3"; shift 3
   echo; echo "===== $name ====="
-  if fetch "$repo" && sudo --preserve-env=GITHUB_TOKEN python3 "$base/$repo/$script" "$@" $apply; then res+=("$name: OK"); else res+=("$name: FAIL"); fi
+  # The heavy services of SYNWAVE stay off unless asked; this run looks at them.
+  if fetch "$repo" && { ! grep -qs -- '--start-stations' "$base/$repo/$script" || set -- "$@" --start-stations --start-analyzer; } && sudo --preserve-env=GITHUB_TOKEN python3 "$base/$repo/$script" "$@" $apply; then res+=("$name: OK"); else res+=("$name: FAIL"); fi
 }
 step "SYNWAVE" SYNWAVE-OS tools/update_cm5.py --lan
-# SYNWAVE-MUX 0.0.6 installs the stations service without one of its files; a later release brings it.
-missing=/opt/synwave/dab/chain_cpu.py
-if [ -n "$apply" ] && [ -f /opt/synwave/dab/synwave_chain.py ] && [ ! -f "$missing" ]; then
-  source="$(sudo find /var/cache/synwave-install -path '*SYNWAVE-MUX*/tools/chain_cpu.py' | sort -V | tail -1)"
-  if [ -n "$source" ] && sudo install -m 644 "$source" "$missing" && sudo systemctl restart synwave-stations; then res+=("DAB CHAIN FILE: OK"); else res+=("DAB CHAIN FILE: FAIL"); fi
-fi
 step "NEXUSWAVE" NEXUSWAVE-SERVER deploy/update.py --lan
 [ -n "$chain" ] && step "SIMULATED FM CHAIN" NEXUSWAVE-NODE-IP-MPX deploy/install_chain.py
 if [ -n "$chain" ]; then

@@ -47,7 +47,16 @@ On the machine (needs `git`, `python3`, `openssl` and the network). It installs,
 d=$(mktemp -d) && git clone -q --depth 1 https://github.com/JuanenRac/SYNWAVE-OS.git "$d" && sudo python3 "$d/tools/update_cm5.py" --lan --apply
 ```
 
-Without `--apply` it only prints the plan. `--lan` opens Studio (port 8471) to the network; leave it out to keep what is installed, or this computer only on a first installation. After the change it checks the services, the ports, HTTPS with the certificate of the machine and Studio, and ends with `CHECK=PASS` or `CHECK=FAIL`. The same command with other options:
+Without `--apply` it only prints the plan. `--lan` opens Studio (port 8471) to the network; leave it out to keep what is installed, or this computer only on a first installation. After the change it checks the services, the ports, HTTPS with the certificate of the machine and Studio, and ends with `CHECK=PASS` or `CHECK=FAIL`.
+
+The services that use much processor and memory are not switched on unless you ask: a new installation leaves the DAB+ stations service (encoder and multiplexer) and the RF analyzer stopped and disabled, and an update keeps each as you left it. Add `--start-stations` and `--start-analyzer` to the command above, or later:
+
+```bash
+sudo python3 "$d/tools/manage_cm5.py" stations on --apply    # or off
+sudo python3 "$d/tools/manage_cm5.py" analyzer on --apply    # or off
+```
+
+The same command with other options:
 
 ```bash
 sudo python3 "$d/tools/update_cm5.py" --rollback --apply   # back to the version before
@@ -68,17 +77,19 @@ The same command then installs, each part from the latest release of its reposit
 
 | Part | What it leaves |
 |---|---|
-| SYNWAVE-MUX | service `synwave-stations` (`127.0.0.1:8480`, ETI on `9101`, EDI on `9100`, loopback only), with ffmpeg, ODR-AudioEnc (Debian `non-free`), ODR-PadEnc and alsa-utils; the server is pointed at it, so Studio and the screen create and edit the multiplex |
-| SYNWAVE-ENCODER | `synwave-encoderd` and `synwave-aacenc` in `/opt/synwave/encoder`, built on the machine; no service |
+| SYNWAVE-MUX | service `synwave-stations` (`127.0.0.1:8480`, ETI on `9101`, EDI on `9100`, loopback only; off until you switch it on), with ffmpeg, alsa-utils and the encoder; the server is pointed at it, so Studio and the screen create and edit the multiplex |
+| SYNWAVE-ENCODER | `synwave-encoderd` and `synwave-aacenc` in `/opt/synwave/encoder`, built on the machine before the stations service; no service of its own |
 | SYNWAVE-TOOLS | the command `synwave-tools receiver`, `inspector`, `convert` or `discover` |
 
-The stations service starts with ten example stations for laboratory tests only (see `docs/STATIONS.md` of SYNWAVE-MUX). There is no radio output. A part that cannot be installed is said and the command ends with an error; the rest stays. `--no-dab` leaves the three out. `--rollback` does not change them.
+Which encoder the stations use is decided by SYNWAVE-MUX (`docs/STATIONS.md`): releases that bring the encoder of SYNWAVE use it as shipped, with ODR-AudioEnc and ODR-PadEnc (ODR-AudioEnc is in Debian `non-free`) installed as the fallback; `--no-odr` leaves ODR out. Older releases encode with ODR-AudioEnc.
+
+The stations service comes with ten example stations for laboratory tests only (see `docs/STATIONS.md` of SYNWAVE-MUX). There is no radio output. A part that cannot be installed is said and the command ends with an error; the rest stays. `--no-dab` leaves the three out. `--rollback` does not change them.
 
 ## RF analyzer (simulation)
 
 When the folder of packages holds the signed wheel of SYNWAVE-RF-ANALYZER (`synwave_analyzer-X.Y.Z-py3-none-any.whl` with its `.sha256` and `.sig`, written by `SYNWAVE-SERVER/tools/sign_package.mjs`), the installer adds the service `synwave-analyzer` and sets `SYNWAVE_ANALYZER_URL=http://127.0.0.1:8472` in `/etc/synwave/synwave.env`. The one command downloads it by itself when the latest release of the analyzer is signed, and says so when it is not. It needs NumPy of the system (`sudo apt install python3-numpy`); without it the rest is installed and the analyzer is left out.
 
-It runs **in simulation**: a synthetic signal, receive only, and every answer marked as simulated, also in Studio. It listens on this computer only and needs no receiver. Its settings are in `/etc/synwave/analyzer.json` (restart `synwave-analyzer` after a change; for the simulated DAB multiplex use a frequency of band III, `sample_rate_hz` 2048000, `tune_offset_hz` 0 and `channel_width_hz` 1536000). To switch it off, which upgrades keep, and on again:
+A new installation leaves it switched off (`--start-analyzer`, or `analyzer on` below). It runs **in simulation**: a synthetic signal, receive only, and every answer marked as simulated, also in Studio. It listens on this computer only and needs no receiver. Its settings are in `/etc/synwave/analyzer.json` (restart `synwave-analyzer` after a change; for the simulated DAB multiplex use a frequency of band III, `sample_rate_hz` 2048000, `tune_offset_hz` 0 and `channel_width_hz` 1536000). To switch it off, which upgrades keep, and on again:
 
 ```bash
 sudo python3 SYNWAVE-OS/tools/manage_cm5.py analyzer off --apply
@@ -138,6 +149,10 @@ It prints two lines of 16 bytes, written as the screen writes them, and says whe
 The certificate is made once, kept in `/etc/synwave/tls` and never renewed by itself: upgrades, rollbacks and restarts leave it as it is. It changes only when you replace it (`--tls-cert`), remove it or purge the installation, and then every screen has to be paired again. A browser starts to warn when it expires (825 days for the one made here). Keep a backup of it (see below) to move it to a new card.
 
 With `--node /path/to/node` instead of `--node-archive` an existing Node.js 22.13 or newer is used.
+
+## Pair an app (QR and discovery)
+
+The installer names the certificate and the HTTPS port to the server (`SYNWAVE_CERT_FILE`, `SYNWAVE_PUBLIC_PORT` in `/etc/synwave/synwave.env`), so the QR that pairs an app carries the fingerprint. Pairing is off until an administrator switches it on in Studio. Discovery is on from the factory and answers on 18546/udp of the local network; `SYNWAVE_DISCOVERY=0` in `synwave.env` or an administrator switches it off. The firewall of `system_cm5.py` lets that port in from the networks of `--allow-from` only, and not at all while discovery is off: after changing the switch, run `firewall try` and `confirm` again.
 
 ## Upgrade and rollback
 

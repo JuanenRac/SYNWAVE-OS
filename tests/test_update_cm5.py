@@ -102,6 +102,37 @@ class UpdateTest(unittest.TestCase):
             self.assertEqual(update_cm5.install_dab(Path("."), False), ["stations service"])
         self.assertEqual(done, ["encoder", "tools"])
 
+    def test_the_stations_service_stays_as_it_was_unless_asked_to_start(self) -> None:
+        for before, start, expected in (((False, False), False, ["stop", "disable"]), ((True, False), False, ["stop"]),
+                                        ((True, True), False, []), ((False, False), True, [])):
+            with self.subTest(before=before, start=start), tempfile.TemporaryDirectory() as folder:
+                unit = Path(folder) / "synwave-stations.service"
+                unit.write_text("", encoding="utf-8")
+                ran: list[list[str]] = []
+
+                def run(command, **_):
+                    ran.append(command)
+                    return mock.Mock(returncode=0)
+
+                with mock.patch.object(update_cm5, "STATIONS_UNIT", str(unit)), mock.patch.object(update_cm5, "STATIONS_HOME", folder), \
+                        mock.patch.object(update_cm5, "get_source", lambda *_: ("1.2.3", Path(folder))), \
+                        mock.patch.object(update_cm5, "unit_state", lambda _: before), mock.patch.object(update_cm5.subprocess, "run", run):
+                    update_cm5.install_stations(Path(folder), True, start)
+                self.assertEqual([command[1] for command in ran if command[0] == "systemctl"], expected)
+
+    def test_the_stations_installer_gets_our_encoder_and_no_odr_only_when_it_can(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            script = Path(folder) / "install_stations.sh"
+            source = mock.patch.object(update_cm5, "get_source", lambda *_: ("1.2.3", Path("encoder-source")))
+            script.write_text("old installer", encoding="utf-8")
+            with source:
+                self.assertEqual(update_cm5.stations_options(script, Path(folder), True), [])
+                with self.assertRaisesRegex(update_cm5.Stop, "no --no-odr"):
+                    update_cm5.stations_options(script, Path(folder), False)
+                script.write_text("[--encoder FOLDER] [--no-odr]", encoding="utf-8")
+                self.assertEqual(update_cm5.stations_options(script, Path(folder), False),
+                                 ["--encoder", "encoder-source", "--no-odr"])
+
     def test_the_key_is_the_one_of_the_releases(self) -> None:
         self.assertRegex(update_cm5.PUBLIC_KEY, r"^[0-9a-f]{64}$")
 
