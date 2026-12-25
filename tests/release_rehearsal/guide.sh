@@ -187,6 +187,9 @@ chain_readings() {
 }
 
 multiplex_files() {
+  # The multiplexer writes no files from the factory.
+  u 'printf "write_eti_file = on\nwrite_edi_file = on\n" | sudo tee -a /etc/synwave/stations.conf > /dev/null && sudo systemctl restart synwave-stations'
+  sleep 15
   u 'sudo ls -l /var/lib/synwave-stations/chain/'
   before="$(u 'sudo stat -c %s /var/lib/synwave-stations/chain/out.eti /var/lib/synwave-stations/chain/out.edi | paste -s -d " "')"
   sleep 5
