@@ -251,6 +251,8 @@ class InstallerTest(unittest.TestCase):
         self.assertFalse((self.root / "etc/synwave/analyzer.off").exists())
         self.assertEqual(self.settings()["SYNWAVE_ANALYZER_URL"], "http://127.0.0.1:8472")
         self.assertIn("serve --synthetic\n", self.unit("synwave-analyzer.service"))
+        self.assertIn("StateDirectory=synwave-analyzer\nEnvironment=HOME=%S/synwave-analyzer\n",
+                      self.unit("synwave-analyzer.service"))
         settings = json.loads((self.root / "etc/synwave/analyzer.json").read_text(encoding="utf-8"))
         self.assertEqual((settings["listen_host"], settings["listen_port"]), ("127.0.0.1", 8472))
         self.assertTrue((self.root / "opt/synwave/analyzer/synwave_analyzer/__main__.py").is_file())

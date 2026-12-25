@@ -37,7 +37,8 @@ SERVICES = ("synwave-update.path", "synwave-web.service", "synwave-server.servic
 DROP_INS = "etc/systemd/system/synwave-server.service.d"
 PROGRAMS = ("opt/synwave", "var/lib/synwave-update")
 # With DynamicUser the state lives in private/ and var/lib/synwave is a link to it.
-DATA = ("var/lib/synwave", "var/lib/private/synwave", "etc/synwave")
+DATA = ("var/lib/synwave", "var/lib/private/synwave", "var/lib/synwave-analyzer", "var/lib/private/synwave-analyzer",
+        "etc/synwave")
 
 
 def machine(root: str) -> Installer:

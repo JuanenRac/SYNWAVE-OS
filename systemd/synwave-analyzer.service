@@ -14,6 +14,9 @@ StartLimitBurst=5
 
 [Service]
 DynamicUser=yes
+# A home of its own, where it keeps its calibration profiles: a dynamic user has none.
+StateDirectory=synwave-analyzer
+Environment=HOME=%S/synwave-analyzer
 Environment=PYTHONPATH=/opt/synwave/analyzer
 Environment=PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 OPENBLAS_NUM_THREADS=1
 ExecStart=/usr/bin/python3 -P -m synwave_analyzer --config /etc/synwave/analyzer.json serve --synthetic
