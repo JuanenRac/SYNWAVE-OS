@@ -125,9 +125,10 @@ previous_nexuswave() {
 }
 previous_chain_and_stations() {
   DEBIAN_FRONTEND=noninteractive apt-get install -y -qq g++ mosquitto mosquitto-clients > /dev/null || true
-  u 'mkdir -p wave_install && git clone -q --depth 1 --branch v0.0.5 https://github.com/JuanenRac/SYNWAVE-MUX.git && sudo sh SYNWAVE-MUX/tools/install_stations.sh'
-  u 'git clone -q --depth 1 --branch v0.0.4 https://github.com/JuanenRac/NEXUSWAVE-NODE-IP-MPX.git wave_install/NEXUSWAVE-NODE-IP-MPX
-     sudo python3 wave_install/NEXUSWAVE-NODE-IP-MPX/deploy/install_chain.py --apply'
+  u 'mkdir -p wave_install && git clone -q --depth 1 --branch v0.0.6 https://github.com/JuanenRac/SYNWAVE-MUX.git && sudo sh SYNWAVE-MUX/tools/install_stations.sh'
+  u 'git clone -q --depth 1 --branch v0.0.5 https://github.com/JuanenRac/NEXUSWAVE-NODE-IP-MPX.git wave_install/NEXUSWAVE-NODE-IP-MPX
+     sudo python3 wave_install/NEXUSWAVE-NODE-IP-MPX/deploy/install_chain.py --apply
+     sudo python3 wave_install/NEXUSWAVE-NODE-IP-MPX/deploy/install_chain.py --link-studio --apply'
 }
 
 # ------------------------------------------------------------- the guide
@@ -283,6 +284,21 @@ second_run() {
   nex_token > /dev/null
 }
 
+versions_and_pairing() {
+  grep . /opt/synwave/dab-tools/VERSION /opt/synwave/encoder/VERSION
+  cat /var/lib/synwave-update/installed.json; echo
+  ls -l /opt/nexuswave/server/current /opt/nexuswave/studio/current /opt/synwave/dab/chain_cpu.py
+  local admin shown real
+  admin="$(nex_token)"
+  curl -fsS --cacert "$nexca" -H "authorization: Bearer $admin" "$nex/api/v1/pairing-settings" | tee /tmp/pairing; echo
+  shown="$(tr -d ':' < /tmp/pairing | tr 'A-F' 'a-f')"
+  real="$(openssl x509 -in "$nexca" -noout -fingerprint -sha256 | cut -d = -f 2 | tr -d ':' | tr 'A-F' 'a-f')"
+  echo "certificate: $real"
+  echo "$shown" | grep -q "$real"
+  curl -fsS --cacert "$nexca" -X PUT -H "authorization: Bearer $admin" -H 'content-type: application/json' -d '{"pairing":true}' "$nex/api/v1/pairing-settings"; echo
+  curl -fsS --cacert "$nexca" -X POST -H "authorization: Bearer $admin" -H 'content-type: application/json' -d "{\"origin\":\"$nex\"}" "$nex/api/v1/pairing/code"; echo
+  curl -fsS --cacert "$nexca" -X PUT -H "authorization: Bearer $admin" -H 'content-type: application/json' -d '{"pairing":false}' "$nex/api/v1/pairing-settings"; echo
+}
 check_synwave() { u 'python3 ~/wave_install/SYNWAVE-OS/tools/update_cm5.py --check'; }
 check_nexuswave() { u 'sudo python3 ~/wave_install/NEXUSWAVE-SERVER/deploy/update.py --check'; }
 accounts_after_restart() {
@@ -315,6 +331,7 @@ case "${1:-}" in
     fi
     t "1 one command" one_command
     t "2 ports" ports
+    t "versions installed and fingerprint of the pairing QR" versions_and_pairing
     t "3 first users" first_users
     t "4 SYNWAVE readings" synwave_readings
     t "4 FM chain readings" chain_readings
