@@ -45,7 +45,7 @@ GPL-3.0-or-later - see LICENSE
 | Stack | Linux, systemd, Python |
 | Target | Compute module |
 | License | GPL-3.0-or-later |
-| Tests | 91 (`unittest`) |
+| Tests | 98 (`unittest`) |
 
 ## 📡 What it is
 
@@ -90,6 +90,8 @@ sudo python3 tools/install_cm5.py --packages <folder> --public-host <name> --pub
 A service unit for the server with its configuration, the units of the update agent (off by default), an installer for a compute module and a small HTTPS server for Studio, with tests. None of it has been tried on a real machine. The installer can check packages, go back to the previous version, uninstall and use a Node.js of its own, and its steps are rehearsed in GitHub Actions, which is not a real machine.
 
 It also carries a Linux driver for the signal FPGA over PCIe (`tools/kernel/`, with no call that arms or unmutes) and a tool that loads a signed FPGA image and only prints a plan unless `--apply` is given (`tools/fpga_load.py`). The driver is tried only against a simulated (emulated) FPGA in a virtual machine and compiled for arm64; the register values in the repository are invented examples. Nothing has been tried on a compute module or on an FPGA.
+
+A read-only diagnosis report, with no password or key in it, can be made on the machine (`tools/diagnose_cm5.py`).
 
 ## 📊 Project status
 

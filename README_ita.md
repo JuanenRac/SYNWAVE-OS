@@ -45,7 +45,7 @@ GPL-3.0-or-later - see LICENSE
 | Tecnologie | Linux, systemd, Python |
 | Destinazione | Modulo di calcolo |
 | Licenza | GPL-3.0-or-later |
-| Test | 91 (`unittest`) |
+| Test | 98 (`unittest`) |
 
 ## 📡 Che cos'è
 
@@ -90,6 +90,8 @@ sudo python3 tools/install_cm5.py --packages <folder> --public-host <name> --pub
 Un'unità di servizio per il server con la sua configurazione, le unità dell'agente di aggiornamento (disattivato per impostazione predefinita), un programma di installazione per un modulo di calcolo e un piccolo server HTTPS per Studio, con test. Nulla è stato provato su una macchina reale. L'installatore può verificare i pacchetti, tornare alla versione precedente, disinstallare e usare un proprio Node.js, e i suoi passaggi sono provati in GitHub Actions, che non è una macchina reale.
 
 Contiene anche un driver Linux per l'FPGA di segnale via PCIe (`tools/kernel/`, senza alcuna chiamata che armi o tolga il silenziamento) e uno strumento che carica un'immagine FPGA firmata e senza `--apply` stampa soltanto un piano (`tools/fpga_load.py`). Il driver è provato solo contro un'FPGA simulata (emulata) in una macchina virtuale e compilato per arm64; i valori dei registri nel repository sono esempi inventati. Nulla è stato provato su un modulo di calcolo o su un'FPGA.
+
+Sulla macchina si può produrre un rapporto di diagnosi in sola lettura, senza password né chiavi (`tools/diagnose_cm5.py`).
 
 ## 📊 Stato del progetto
 
