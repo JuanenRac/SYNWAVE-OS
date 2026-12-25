@@ -16,7 +16,7 @@ SYNWAVE-SERVER and SYNWAVE-STUDIO on a Raspberry Pi CM5 with Debian trixie (arm6
 | Settings, certificate, users file | `/etc/synwave` |
 | State, users, alarms, audit | `/var/lib/synwave/data` |
 | Version list, upgrade journal | `/var/lib/synwave-update` |
-| Services | `synwave-server`, `synwave-web`, `synwave-analyzer` (simulation), `synwave-update` (off) |
+| Services | `synwave-server`, `synwave-web`, `synwave-analyzer` (simulation, off), `synwave-update` and `synwave-control` (run only when the server asks) |
 | Users | one per service, made by systemd (`DynamicUser`); none is added to `/etc/passwd` unless you ask for fixed users (below) |
 | Ports | `127.0.0.1:8470` (server), `8471` (Studio over HTTPS), `127.0.0.1:8472` (RF analyzer) |
 
@@ -89,7 +89,7 @@ The stations service comes with ten example stations for laboratory tests only (
 
 When the folder of packages holds the signed wheel of SYNWAVE-RF-ANALYZER (`synwave_analyzer-X.Y.Z-py3-none-any.whl` with its `.sha256` and `.sig`, written by `SYNWAVE-SERVER/tools/sign_package.mjs`), the installer adds the service `synwave-analyzer` and sets `SYNWAVE_ANALYZER_URL=http://127.0.0.1:8472` in `/etc/synwave/synwave.env`. The one command downloads it by itself when the latest release of the analyzer is signed, and says so when it is not. It needs NumPy of the system (`sudo apt install python3-numpy`); without it the rest is installed and the analyzer is left out.
 
-A new installation leaves it switched off (`--start-analyzer`, or `analyzer on` below). It runs **in simulation**: a synthetic signal, receive only, and every answer marked as simulated, also in Studio. It listens on this computer only and needs no receiver. Its settings are in `/etc/synwave/analyzer.json` (restart `synwave-analyzer` after a change; for the simulated DAB multiplex use a frequency of band III, `sample_rate_hz` 2048000, `tune_offset_hz` 0 and `channel_width_hz` 1536000). To switch it off, which upgrades keep, and on again:
+A new installation leaves it switched off (`--start-analyzer`, `analyzer on` below, or an administrator from Studio), and an upgrade keeps it as you left it. It runs **in simulation**: a synthetic signal, receive only, and every answer marked as simulated, also in Studio. It listens on this computer only and needs no receiver. Its settings are in `/etc/synwave/analyzer.json` (restart `synwave-analyzer` after a change; for the simulated DAB multiplex use a frequency of band III, `sample_rate_hz` 2048000, `tune_offset_hz` 0 and `channel_width_hz` 1536000). To switch it off, which upgrades keep, and on again:
 
 ```bash
 sudo python3 SYNWAVE-OS/tools/manage_cm5.py analyzer off --apply
@@ -153,6 +153,12 @@ With `--node /path/to/node` instead of `--node-archive` an existing Node.js 22.1
 ## Pair an app (QR and discovery)
 
 The installer names the certificate and the HTTPS port to the server (`SYNWAVE_CERT_FILE`, `SYNWAVE_PUBLIC_PORT` in `/etc/synwave/synwave.env`), so the QR that pairs an app carries the fingerprint. Pairing is off until an administrator switches it on in Studio. Discovery is on from the factory and answers on 18546/udp of the local network; `SYNWAVE_DISCOVERY=0` in `synwave.env` or an administrator switches it off. The firewall of `system_cm5.py` lets that port in from the networks of `--allow-from` only, and not at all while discovery is off: after changing the switch, run `firewall try` and `confirm` again.
+
+## Restart, updates and the analyzer from Studio
+
+- **Restart.** An administrator restarts the server from Studio, with a confirmation; it is written to the audit and everybody signs in again. `SYNWAVE_RESTART_ENABLED=0` in `/etc/synwave/synwave.env` switches that off. The server refuses it during the first 75 seconds after a start.
+- **Updates.** The update agent (`synwave-update.path`) is ready to install signed releases, and the server takes none until an administrator switches updating on in Studio (upload or GitHub). The agent checks the signature with the key in `/etc/synwave/update-agent.env`, which only root writes. `sudo python3 SYNWAVE-OS/tools/manage_cm5.py updates off --apply` keeps it from installing, also through upgrades; `updates on` undoes it. Not tried on a real machine.
+- **RF analyzer.** The server leaves a request and `synwave-control` (root) does the same as `manage_cm5.py analyzer on|off`; the server restarts.
 
 ## Upgrade and rollback
 

@@ -139,6 +139,22 @@ check_analyzer_switch() {
   manage_synwave analyzer on --apply
   all_active
   check_analyzer
+  step "the analyzer is switched by the request the server leaves"
+  order_analyzer false inactive
+  order_analyzer true active
+  all_active
+  check_analyzer
+}
+# The request as the server writes it, done by synwave-control.path on the real service manager.
+order_analyzer() {
+  local folder=/var/lib/synwave/control report=/var/lib/synwave-control/report.json
+  install -d -o "$(stat -c %u /var/lib/synwave/data)" -g "$(stat -c %g /var/lib/synwave/data)" -m 0700 "$folder"
+  rm -f "$report"
+  printf '{"on": %s}' "$1" > "$folder/analyzer.json"
+  for _ in $(seq 1 90); do [ -f "$report" ] && break; sleep 1; done
+  [ -f "$report" ] || die "the request was not done: $(journalctl -u synwave-control -n 20 --no-pager)"
+  jq -e ".ok == true and .on == $1" "$report" >/dev/null || die "the request failed: $(journalctl -u synwave-control -n 20 --no-pager)"
+  is "$(systemctl is-active synwave-analyzer || true)" "$2" "analyzer after the order"
 }
 
 # The fingerprint a screen is paired with: read without root, equal to the one of the certificate, joined in one line.
