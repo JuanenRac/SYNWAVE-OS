@@ -4,6 +4,9 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- README (eight languages) and architecture page: what the repository does today and the current number of automated tests.
+- CI: a push starts the workflow only on `main`, so a pull request is checked once.
+
 ### Added
 
 - `tools/diagnose_cm5.py`: one read-only report of a machine to send when something does not work (services, ports, versions, checks, DAB+ stations, last warnings), with no password, token or key in it. `update_cm5.py` names it when its checks fail.

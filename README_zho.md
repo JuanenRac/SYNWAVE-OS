@@ -45,7 +45,7 @@ GPL-3.0-or-later - see LICENSE
 | 技术栈 | Linux, systemd, Python |
 | 目标环境 | 计算模块 |
 | 许可证 | GPL-3.0-or-later |
-| 测试 | 91 (`unittest`) |
+| 测试 | 98 (`unittest`) |
 
 ## 📡 项目简介
 
@@ -90,6 +90,8 @@ sudo python3 tools/install_cm5.py --packages <folder> --public-host <name> --pub
 包含服务器的服务单元及其配置、更新代理的单元（默认关闭）、计算模块安装程序以及用于 Studio 的小型 HTTPS 服务器，并附测试。以上均未在真实机器上试过。安装程序可以校验软件包、回退到上一版本、卸载并使用自带的 Node.js；其步骤在 GitHub Actions 中演练，但那并非真实机器。
 
 另外还包含一个通过 PCIe 访问信号 FPGA 的 Linux 驱动（`tools/kernel/`，没有任何用于预备发射或解除静音的调用），以及一个加载已签名 FPGA 映像的工具（`tools/fpga_load.py`，未给出 `--apply` 时只打印计划）。驱动仅在虚拟机中针对模拟（仿真）的 FPGA 试过，并为 arm64 编译；仓库中的寄存器值是虚构的示例。未在计算模块或 FPGA 上试过任何内容。
+
+可在机器上生成只读诊断报告，其中不含密码或密钥（`tools/diagnose_cm5.py`）。
 
 ## 📊 项目状态
 

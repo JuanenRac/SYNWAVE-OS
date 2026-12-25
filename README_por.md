@@ -45,7 +45,7 @@ GPL-3.0-or-later - see LICENSE
 | Tecnologia | Linux, systemd, Python |
 | Destino | Módulo de computação |
 | Licença | GPL-3.0-or-later |
-| Testes | 91 (`unittest`) |
+| Testes | 98 (`unittest`) |
 
 ## 📡 O que é
 
@@ -90,6 +90,8 @@ O `tools/synwave_web.mjs` (unidade `synwave-web.service`, definições `config/w
 Uma unidade de serviço para o servidor com a sua configuração, as unidades do agente de atualização (desligado por omissão), um instalador para um módulo de computação e um pequeno servidor HTTPS para o Studio, com testes. Nada foi experimentado numa máquina real. O instalador pode verificar pacotes, voltar à versão anterior, desinstalar e usar um Node.js próprio, e os seus passos são ensaiados no GitHub Actions, que não é uma máquina real.
 
 Inclui ainda um controlador Linux para a FPGA de sinal por PCIe (`tools/kernel/`, sem nenhuma chamada que arme ou retire o silêncio) e uma ferramenta que carrega uma imagem assinada da FPGA e que, sem `--apply`, apenas mostra um plano (`tools/fpga_load.py`). O controlador é experimentado apenas contra uma FPGA simulada (emulada) numa máquina virtual e compilado para arm64; os valores dos registos no repositório são exemplos inventados. Nada foi experimentado num módulo de computação nem numa FPGA.
+
+Na máquina pode gerar-se um relatório de diagnóstico só de leitura, sem palavras-passe nem chaves (`tools/diagnose_cm5.py`).
 
 ## 📊 Estado do projeto
 

@@ -45,7 +45,7 @@ GPL-3.0-or-later - see LICENSE
 | Technik | Linux, systemd, Python |
 | Ziel | Rechenmodul |
 | Lizenz | GPL-3.0-or-later |
-| Tests | 91 (`unittest`) |
+| Tests | 98 (`unittest`) |
 
 ## 📡 Worum es geht
 
@@ -90,6 +90,8 @@ sudo python3 tools/install_cm5.py --packages <folder> --public-host <name> --pub
 Eine Service-Unit für den Server samt Konfiguration, die Units des Update-Agenten (standardmäßig aus), ein Installer für ein Rechenmodul und ein kleiner HTTPS-Server für Studio, mit Tests. Nichts davon wurde auf einer echten Maschine erprobt. Das Installationsprogramm kann Pakete prüfen, zur vorherigen Version zurückkehren, deinstallieren und ein eigenes Node.js verwenden; seine Schritte werden in GitHub Actions geprobt, was keine echte Maschine ist.
 
 Hinzu kommen ein Linux-Treiber für das Signal-FPGA über PCIe (`tools/kernel/`, ohne einen Aufruf, der scharfschaltet oder die Stummschaltung aufhebt) und ein Werkzeug, das ein signiertes FPGA-Image lädt und ohne `--apply` nur einen Plan ausgibt (`tools/fpga_load.py`). Der Treiber wird nur gegen ein simuliertes (emuliertes) FPGA in einer virtuellen Maschine erprobt und für arm64 übersetzt; die Registerwerte im Repository sind erfundene Beispiele. Auf einem Rechenmodul oder einem FPGA wurde nichts erprobt.
+
+Auf der Maschine lässt sich ein Diagnosebericht ohne Passwörter und Schlüssel erstellen, der nur liest (`tools/diagnose_cm5.py`).
 
 ## 📊 Projektstatus
 
