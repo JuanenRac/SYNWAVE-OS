@@ -95,6 +95,10 @@ for program in synwave-encoderd synwave-aacenc; do test -x "/opt/synwave/encoder
 
 step "a DAB+ multiplex made and changed as from Studio and the screen"
 tone
+# The test stream is on this computer: the stations service takes such an address only when its settings name it.
+grep -q '^private_networks' /etc/synwave/stations.conf || echo 'private_networks = 127.0.0.1' >> /etc/synwave/stations.conf
+systemctl restart synwave-stations
+for _ in $(seq 1 30); do curl -s -o /dev/null http://127.0.0.1:8480/ && break; sleep 1; done
 python3 /work/tests/dab_rehearsal/operate.py "$url" make
 received
 
