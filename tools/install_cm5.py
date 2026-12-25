@@ -57,6 +57,10 @@ REQUIRED = {"server": "dist/server.mjs", "studio": "dist/index.html"}
 WHEEL = re.compile(r"synwave_analyzer-((?:[0-9]{1,6}\.){2,3}[0-9]{1,6})-py3-none-any\.whl")
 ANALYZER_FILES = ("synwave_analyzer/__main__.py", "synwave_analyzer/receiver.json")
 COMPONENTS = ("server", "studio", "analyzer")
+# The folder under /opt/synwave of the parts whose folder is not named like them (the update agent installs them too).
+LINKS = {"mux": "dab", "tools": "dab-tools", "agent": "update-agent"}
+# What a release of this repository holds for os_apply.py, which the update agent runs through synwave-os-apply.service.
+OS_FOLDERS = ("config", "systemd", "tools")
 PYTHON = "/usr/bin/python3"
 ANALYZER_UNIT = "etc/systemd/system/synwave-analyzer.service"
 ANALYZER_SETTINGS = "etc/synwave/analyzer.json"
@@ -84,6 +88,7 @@ UNITS = (
     ("tools/manage_cm5.py", "opt/synwave/control/manage_cm5.py", 0o644),
     ("tools/install_cm5.py", "opt/synwave/control/install_cm5.py", 0o644),
     ("tools/system_cm5.py", "opt/synwave/control/system_cm5.py", 0o644),
+    ("systemd/synwave-os-apply.service", "etc/systemd/system/synwave-os-apply.service", 0o644),
 )
 SETTINGS = ("synwave.env", "update.env", "update-agent.env", "web.env")
 UNPACKED_MAX = 200 * 1024 * 1024
@@ -157,6 +162,17 @@ def state_files(folder: Path) -> dict[str, Path]:
         for name in files:
             found[Path(where, name).relative_to(base).as_posix()] = Path(where, name)
     return found
+
+
+def source_version() -> str | None:
+    """The version of the SYNWAVE-OS these files are."""
+    try:
+        return str(json.loads((SOURCE / "synwave.project.json").read_text(encoding="utf-8"))["version"])
+    except (OSError, ValueError, KeyError):
+        try:
+            return (SOURCE / "VERSION").read_text(encoding="utf-8").strip() or None
+        except OSError:
+            return None
 
 
 def signature_ok(public_key: str, message: bytes, signature: bytes) -> bool:
@@ -604,7 +620,7 @@ class Installer:
         os.replace(next_link, link)
 
     def point(self, component: str, folder: str) -> None:
-        self.switch(component, f"releases/{folder}")
+        self.switch(LINKS.get(component, component), f"releases/{folder}")
 
     def node_link(self) -> str | None:
         link = self.at("opt/synwave/node")
@@ -863,7 +879,8 @@ class Installer:
         for package, folder in fresh:
             component = package["component"]
             agent = dict(package["files"]).get("dist/update-agent.mjs")
-            if agent is not None:
+            # An agent installed as a part of its own stays: it is updated by its own package.
+            if agent is not None and "agent" not in known:
                 self.write(self.at(AGENT), agent, 0o644)
             before = known.get(component)
             entry = {"version": package["version"], "folder": folder}
@@ -871,6 +888,7 @@ class Installer:
                 entry["previous"] = {"version": before["version"], "folder": before["folder"]}
             self.point(component, folder)
             known[component] = entry
+        self.keep_os(known)
         # The list of versions is written last: a run that is cut before leaves the old one.
         record = json.dumps(known).encode()
         self.command(["systemctl", "daemon-reload"])
@@ -893,6 +911,28 @@ class Installer:
                 self.write(self.at(INSTALLED), record, 0o644)
                 raise Refused("Studio over HTTPS does not answer: see journalctl -u synwave-web")
         self.write(self.at(INSTALLED), record, 0o644)
+
+    def keep_os(self, known: dict) -> None:
+        """Keeps the files of this release of SYNWAVE-OS under releases/, so that the update agent has a version to
+        replace and to go back to."""
+        version = source_version()
+        if version is None:
+            return
+        folder = f"os-{version}"
+        target = self.at(f"opt/synwave/releases/{folder}")
+        before = known.get("os")
+        if before and before["version"] == version and target.is_dir():
+            return
+        for name in OS_FOLDERS:
+            for path in sorted((SOURCE / name).rglob("*")):
+                if path.is_file() and "__pycache__" not in path.parts:
+                    self.write(target / path.relative_to(SOURCE), path.read_bytes(), 0o644)
+        self.write(target / "VERSION", f"{version}\n".encode(), 0o644)
+        entry = {"version": version, "folder": folder}
+        if before:
+            entry["previous"] = {"version": before["version"], "folder": before["folder"]}
+        self.point("os", folder)
+        known["os"] = entry
 
     def update_agent(self, on: bool) -> None:
         """Whether the agent installs what the server asks for. It only takes packages signed with its own key."""

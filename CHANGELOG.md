@@ -4,6 +4,11 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- Package build (started by hand) of SYNWAVE-OS, so that its files can be signed, published and installed from Studio.
+
+- Operating system files updatable from Studio: `synwave-os-apply.service` writes the units, the web front and the control scripts of a signed SYNWAVE-OS package, restarts what was running and puts the previous files back when the server or Studio do not answer. An installation keeps the files of its release to go back to.
+- The installer and the update command keep the parts installed by the update agent (multiplexer, encoder, tools and the agent itself) consistent.
+
 - An administrator can restart the server from Studio in an installed machine (`SYNWAVE_RESTART_ENABLED=1` in the unit; `0` in `synwave.env` switches it off), and the unit allows ten starts in ten minutes.
 - The update agent is installed ready (`synwave-update.path` enabled), so that updating can be switched on from Studio; the ways of updating stay off until then. New: `manage_cm5.py updates off|on`, kept through upgrades.
 - The RF analyzer can be switched on and off from the server: `synwave-control.path` and `synwave-control.service` do the request. A new installation still leaves it off and disabled, and an upgrade keeps what was chosen.
