@@ -158,7 +158,7 @@ check_pairing() {
   found="$(curl -fsS --retry 30 --retry-delay 1 --retry-all-errors --cacert "$synca" -H "authorization: Bearer $(syn_login)" "$syn/api/pairing/settings")"
   is "$(jq -r '.data.cert_fingerprint' <<< "$found")" "$(shown_fingerprint | tr -d ':' | tr 'A-F' 'a-f')" "fingerprint in the pairing QR"
   is "$(jq -r '.data.public_port' <<< "$found")" 8471 "port in the pairing QR"
-  is "$(jq -r '.data.pairing, .data.discovery' <<< "$found" | paste -s -d ' ')" "false false" "pairing and discovery as they come"
+  is "$(jq -r '.data.pairing, .data.discovery' <<< "$found" | paste -s -d ' ')" "false true" "pairing and discovery as they come"
 }
 
 # An upgrade that does not answer, one that does, the way back, the backup of the state and the uninstall.

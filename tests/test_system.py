@@ -131,13 +131,20 @@ class SystemTest(unittest.TestCase):
         closed = (*arguments, "--closed", "--no-ssh")
         chosen = self.root / "var/lib/synwave/data/pairing.json"
         chosen.parent.mkdir(parents=True, exist_ok=True)
-        for text, on in ((None, False), ('{"pairing": false, "discovery": true}', True), ('{"discovery": false}', False),
-                         ("not json", False)):
+        env = self.root / "etc/synwave/synwave.env"
+        env.parent.mkdir(parents=True, exist_ok=True)
+        kept = env.read_text(encoding="utf-8") if env.exists() else ""
+        # As it comes (on), switched off in the settings file, then what was chosen in Studio.
+        for setting, text, on in (("", None, True), ("SYNWAVE_DISCOVERY=0\n", None, False),
+                                  ("SYNWAVE_DISCOVERY=0\n", '{"pairing": false, "discovery": true}', True),
+                                  ("", '{"discovery": false}', False), ("", '{"pairing": true}', True), ("", "not json", False)):
+            env.write_text(kept + setting, encoding="utf-8")
+            chosen.unlink(missing_ok=True)
             if text is not None:
                 chosen.write_text(text, encoding="utf-8")
             for words, rule in ((closed, "ip saddr { 192.0.2.0/24 } udp dport 18546 accept"),
                                 (arguments, "meta nfproto ipv4 ip saddr != { 192.0.2.0/24 } udp dport 18546 drop")):
-                with self.subTest(text=text, words=words):
+                with self.subTest(setting=setting, text=text, words=words):
                     self.assertEqual(self.system(*words)[0], 0)
                     rules = self.read(system_cm5.TRIAL)
                     self.assertEqual(rule in rules, on, rules)

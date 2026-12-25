@@ -152,7 +152,7 @@ With `--node /path/to/node` instead of `--node-archive` an existing Node.js 22.1
 
 ## Pair an app (QR and discovery)
 
-The installer names the certificate and the HTTPS port to the server (`SYNWAVE_CERT_FILE`, `SYNWAVE_PUBLIC_PORT` in `/etc/synwave/synwave.env`), so the QR that pairs an app carries the fingerprint. Pairing and discovery are off until an administrator switches them on in Studio. Discovery answers on 18546/udp of the local network. With the firewall of `system_cm5.py`, switch discovery on first and then run `firewall try` and `confirm` (again): the port is let in only while discovery is on.
+The installer names the certificate and the HTTPS port to the server (`SYNWAVE_CERT_FILE`, `SYNWAVE_PUBLIC_PORT` in `/etc/synwave/synwave.env`), so the QR that pairs an app carries the fingerprint. Pairing is off until an administrator switches it on in Studio. Discovery is on from the factory and answers on 18546/udp of the local network; `SYNWAVE_DISCOVERY=0` in `synwave.env` or an administrator switches it off. The firewall of `system_cm5.py` lets that port in from the networks of `--allow-from` only, and not at all while discovery is off: after changing the switch, run `firewall try` and `confirm` again.
 
 ## Upgrade and rollback
 

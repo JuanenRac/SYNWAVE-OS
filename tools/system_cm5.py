@@ -218,8 +218,8 @@ def from_networks(port: int, allowed: list, verb: str) -> list[str]:
 
 
 def discovery_port(installer: Installer) -> int | None:
-    """The UDP port the apps find the server on, or None while discovery is off (as it comes): what an administrator
-    chose in Studio wins over the settings file."""
+    """The UDP port the apps find the server on, or None while discovery is off. As the server decides it: on unless
+    SYNWAVE_DISCOVERY says otherwise, and what an administrator chose in Studio wins over the settings file."""
     def read(relative: str) -> str:
         try:
             return installer.at(relative).read_text(encoding="utf-8")
@@ -227,14 +227,14 @@ def discovery_port(installer: Installer) -> int | None:
             return ""
 
     settings = dict(re.findall(r"^(SYNWAVE_[A-Z_]+)=(.*)$", read("etc/synwave/synwave.env"), flags=re.MULTILINE))
-    on = settings.get("SYNWAVE_DISCOVERY", "").strip() in ("1", "true")
-    try:
-        chosen = json.loads(read(f"{STATE}/data/pairing.json") or "{}").get("discovery")
-    except (ValueError, AttributeError):
-        # A file the server cannot use leaves discovery off.
-        chosen = False
-    if isinstance(chosen, bool):
-        on = chosen
+    on = settings.get("SYNWAVE_DISCOVERY", "").strip() in ("", "1")
+    saved = read(f"{STATE}/data/pairing.json")
+    if saved:
+        try:
+            chosen = json.loads(saved).get("discovery", on)
+        except (ValueError, AttributeError):
+            chosen = False  # a file the server cannot use leaves discovery off
+        on = chosen if isinstance(chosen, bool) else False
     port = settings.get("SYNWAVE_DISCOVERY_PORT", "").strip() or "18546"
     return int(port) if on and port.isdecimal() and 1 <= int(port) <= 65535 else None
 
