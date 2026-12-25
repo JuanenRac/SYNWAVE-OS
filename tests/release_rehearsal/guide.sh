@@ -208,7 +208,9 @@ receiver() {
      ls -l /tmp/synwave.edi
      PYTHONPATH=src python3 -m synwave_tools.receiver /tmp/synwave.edi --list | tee ~/services.txt'
   local name
-  name="$(curl -fsS -H "Authorization: Bearer $(cat /etc/synwave/stations-token)" http://127.0.0.1:8480/status | jq -er '.stations[0].name')"
+  # The name as the receiver lists it: the label of the multiplex, which is shorter than the name of the station.
+  name="$(sed -n 's/^  [0-9A-F]*  \(.*[^ ]\)  *sub-channel .*/\1/p' $home/services.txt | head -n 1)"
+  [ -n "$name" ]
   echo "decoding: $name"
   u "cd SYNWAVE-TOOLS && PYTHONPATH=src python3 -m synwave_tools.receiver /tmp/synwave.edi --service \"$name\" --wav /tmp/synwave.wav; ls -l /tmp/synwave.wav"
   u 'synwave-tools receiver /tmp/synwave.edi --list > /dev/null'
