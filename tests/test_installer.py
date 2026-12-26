@@ -8,6 +8,7 @@ import contextlib
 import hashlib
 import io
 import json
+import re
 import os
 import shutil
 import subprocess
@@ -165,6 +166,15 @@ class InstallerTest(unittest.TestCase):
         code, out = self.manage("stations", "on", "--root", str(self.root), "--apply")
         self.assertEqual(code, 0, out)
         self.assertIn("systemctl enable --now synwave-stations.service", out)
+
+    def test_the_programs_that_run_as_root_find_every_module_they_import(self):
+        self.assertEqual(self.run_installer("--apply")[0], 0)
+        control = self.root / "opt/synwave/control"
+        ours = {path.stem for path in (Path(__file__).resolve().parents[1] / "tools").glob("*.py")}
+        for program in control.glob("*.py"):
+            found = re.findall(r"^(?:import|from) (\w+)", program.read_text(encoding="utf-8"), flags=re.MULTILINE)
+            for name in ours.intersection(found):
+                self.assertTrue((control / f"{name}.py").is_file(), f"{program.name} imports {name}")
 
     def test_the_files_of_the_broadcast_side_are_off_until_asked_for(self):
         self.assertEqual(self.run_installer("--apply")[0], 0)
