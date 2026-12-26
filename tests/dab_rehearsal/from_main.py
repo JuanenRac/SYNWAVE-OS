@@ -32,4 +32,6 @@ update_cm5.PUBLIC_KEY = Path("/root/public-key").read_text(encoding="ascii").str
 update_cm5.get_packages = packages
 update_cm5.get_source = source
 update_cm5.get_installer = lambda work, unsigned=False: Path("/work/tools")
+# The published radio packages are signed with the key of the releases, not with the one of this run: they are left out.
+update_cm5.get_radio = lambda work, parts: (work / "radio", list(parts), [])
 sys.exit(update_cm5.main(sys.argv[1:]))
