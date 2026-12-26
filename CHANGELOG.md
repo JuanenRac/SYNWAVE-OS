@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- `update_cm5.py` takes the installer from the signed package of the latest SYNWAVE-OS release and verifies it before running it. A release without a signed package is refused; the new option `--unsigned-installer` (off by default) takes its source instead.
+- Putting back the copy of the state of the server never writes through a link found in the data folder.
+- `system_cm5.py users on|off` leaves links in the history alone when it changes owners.
+
 ## [0.0.8] - Install and start the FM engine, broadcast and supervisor services
 
 - `update_cm5.py` also installs SYNWAVE-BROADCAST and SYNWAVE-CONTROL, from the signed ARM64 package of their latest releases (checksum and signature verified), and enables and starts `synwave-fm`, `synwave-broadcastd` and the simulated `synwave-supervisor` the first time. None has a radio output or moves hardware. A release without a signed package is left out and said. A part that does not stay up is put back as it was; `--rollback` takes them back too, and `--no-broadcast` and `--no-control` leave them out. What was switched off stays off. Rehearsed in a container on arm64, not on a real machine.

@@ -3,8 +3,12 @@
 # GPL-3.0-or-later - see LICENSE
 """The one command of install and update, without the network and without touching the machine."""
 import contextlib
+import hashlib
 import io
+import shutil
+import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 from pathlib import Path
@@ -18,6 +22,66 @@ def release(repository: str) -> tuple[str, dict[str, str]]:
     component = repository.split("-")[1].lower()
     name = "synwave_analyzer-1.2.3-py3-none-any.whl" if component == "rf" else f"synwave-{component}-1.2.3.tgz"
     return "v1.2.3", {wanted: "address/" + wanted for wanted in (name, name + ".sha256", name + ".sig")}
+
+
+@unittest.skipUnless(shutil.which("openssl"), "needs openssl")
+class InstallerOfTheReleaseTest(unittest.TestCase):
+    """What is run as root comes from the signed package of SYNWAVE-OS, never from anything unverified."""
+
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.work = Path(folder.name)
+        self.published = self.work / "published"
+        self.published.mkdir()
+        key = self.work / "key.pem"
+        self.openssl("genpkey", "-algorithm", "ed25519", "-out", str(key))
+        public = self.openssl("pkey", "-in", str(key), "-pubout", "-outform", "DER")[-32:].hex()
+        self.archive = self.published / "synwave-os-1.2.3.tgz"
+        with tarfile.open(self.archive, "w:gz") as tar:
+            info = tarfile.TarInfo("tools/install_cm5.py")
+            info.size = len(b"# installer")
+            tar.addfile(info, io.BytesIO(b"# installer"))
+        digest = hashlib.sha256(self.archive.read_bytes()).hexdigest()
+        (self.work / "message").write_bytes(f"synwave-pkg/1|os|1.2.3|{digest}".encode())
+        signature = self.openssl("pkeyutl", "-sign", "-rawin", "-inkey", str(key), "-in", str(self.work / "message"))
+        (self.published / "synwave-os-1.2.3.tgz.sha256").write_text(f"{digest}\n", encoding="ascii")
+        (self.published / "synwave-os-1.2.3.tgz.sig").write_text(signature.hex() + "\n", encoding="ascii")
+        self.assets = {path.name: str(path) for path in self.published.iterdir()}
+        for patcher in (mock.patch.object(update_cm5, "PUBLIC_KEY", public),
+                        mock.patch.object(update_cm5, "latest", lambda repository: ("v1.2.3", self.assets)),
+                        mock.patch.object(update_cm5, "download", lambda url, target: shutil.copyfile(url, target))):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def openssl(self, *arguments: str) -> bytes:
+        return subprocess.run(["openssl", *arguments], check=True, capture_output=True).stdout
+
+    def installer(self, unsigned: bool = False) -> Path:
+        with contextlib.redirect_stdout(io.StringIO()):
+            return update_cm5.get_installer(self.work / "work", unsigned)
+
+    def test_the_signed_package_is_unpacked_afresh(self) -> None:
+        tools = self.installer()
+        (tools / "install_cm5.py").write_text("changed on disk", encoding="utf-8")
+        self.assertEqual((self.installer() / "install_cm5.py").read_bytes(), b"# installer")
+
+    def test_a_package_that_was_changed_is_refused_also_when_unsigned_ones_are_taken(self) -> None:
+        self.archive.write_bytes(self.archive.read_bytes() + b"x")
+        (self.published / "synwave-os-1.2.3.tgz.sha256").write_text(hashlib.sha256(self.archive.read_bytes()).hexdigest(),
+                                                                    encoding="ascii")
+        for unsigned in (False, True):
+            with self.assertRaisesRegex(update_cm5.Stop, "signature"):
+                self.installer(unsigned)
+        self.assertFalse(list((self.work / "work").rglob("install_cm5.py")))
+
+    def test_a_release_without_a_signed_package_runs_nothing_unless_asked(self) -> None:
+        del self.assets["synwave-os-1.2.3.tgz.sig"]
+        with mock.patch.object(update_cm5, "get_source", return_value=("1.2.3", self.work)) as source:
+            with self.assertRaisesRegex(update_cm5.Stop, "no signed package"):
+                self.installer()
+            source.assert_not_called()
+            self.assertEqual(self.installer(True), self.work / "tools")
 
 
 class UpdateTest(unittest.TestCase):

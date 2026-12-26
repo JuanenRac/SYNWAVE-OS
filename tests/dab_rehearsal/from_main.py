@@ -31,5 +31,5 @@ def packages(work: Path) -> Path:
 update_cm5.PUBLIC_KEY = Path("/root/public-key").read_text(encoding="ascii").strip()
 update_cm5.get_packages = packages
 update_cm5.get_source = source
-update_cm5.get_installer = lambda work: Path("/work/tools")
+update_cm5.get_installer = lambda work, unsigned=False: Path("/work/tools")
 sys.exit(update_cm5.main(sys.argv[1:]))

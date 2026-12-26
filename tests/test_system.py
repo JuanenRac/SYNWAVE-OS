@@ -58,6 +58,20 @@ class SystemTest(unittest.TestCase):
         for place in (system_cm5.FIREWALL, system_cm5.VPN_STATE, system_cm5.CHRONY, system_cm5.drop_in("synwave-server.service")):
             self.assertFalse((self.root / place).exists(), place)
 
+    def test_the_owner_of_what_a_link_in_the_history_points_at_is_not_changed(self):
+        data = self.root / system_cm5.STATE
+        (data / "history").mkdir(parents=True)
+        (data / "users.json").write_text("{}", encoding="utf-8")
+        outside = self.work / "outside"
+        outside.write_text("of the machine", encoding="utf-8")
+        (data / "history/readings").symlink_to(outside)
+        changed: list[str] = []
+        installer = mock.Mock(live=True, at=lambda place: self.root / place)
+        with mock.patch.object(system_cm5.shutil, "chown", lambda path, *_: changed.append(str(path))):
+            system_cm5.own(installer, "synwave-server")
+        self.assertIn(str(data / "users.json"), changed)
+        self.assertFalse([path for path in changed if os.path.islink(path)])
+
     def test_without_apply_nothing_changes(self):
         (self.root / "etc/chrony").mkdir(parents=True)
         before = self.tree()

@@ -47,6 +47,8 @@ On the machine (needs `git`, `python3`, `openssl` and the network). It installs,
 d=$(mktemp -d) && git clone -q --depth 1 https://github.com/JuanenRac/SYNWAVE-OS.git "$d" && sudo python3 "$d/tools/update_cm5.py" --lan --apply
 ```
 
+The installer it runs comes from the signed package of the latest release of SYNWAVE-OS and is checked (checksum and signature) before anything of it runs. A release without a signed package is refused; `--unsigned-installer` takes its source instead, which nothing verifies.
+
 Without `--apply` it only prints the plan. `--lan` opens Studio (port 8471) to the network; leave it out to keep what is installed, or this computer only on a first installation. After the change it checks the services, the ports, HTTPS with the certificate of the machine and Studio, and ends with `CHECK=PASS` or `CHECK=FAIL`.
 
 The services that use much processor and memory are not switched on unless you ask: a new installation leaves the DAB+ stations service (encoder and multiplexer) and the RF analyzer stopped and disabled, and an update keeps each as you left it. Add `--start-stations` and `--start-analyzer` to the command above, or later:

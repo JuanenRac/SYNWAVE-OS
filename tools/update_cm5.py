@@ -12,8 +12,8 @@
     python3 tools/update_cm5.py --check                    # only look at what is installed (changes nothing)
 
 Without --apply it downloads and prints the plan and changes nothing on the machine. It fetches SYNWAVE-SERVER,
-SYNWAVE-STUDIO and the installer (SYNWAVE-OS) from their latest releases, not from the main branch, and on a first
-installation the latest Node.js 22 (checked against its SHASUMS256.txt). The installer of that release does the work: it
+SYNWAVE-STUDIO and the installer (SYNWAVE-OS, from its signed package) from their latest releases, not from the main
+branch, and on a first installation the latest Node.js 22 (checked against its SHASUMS256.txt). The installer of that release does the work: it
 verifies the signature of each package with the key below and puts the previous installation back when the new one does
 not answer. The RF analyzer comes with them when its latest release carries a signed wheel: it runs in simulation. After --apply the checks run by
 themselves. Nothing here can make the equipment transmit.
@@ -58,6 +58,8 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+
+import install_cm5
 
 OWNER = "JuanenRac"
 # The public key of the SYNWAVE releases (docs/synwave-update-key.pem of SYNWAVE-SERVER, in hexadecimal).
@@ -176,10 +178,43 @@ def get_source(repository: str, work: Path, wanted: str) -> tuple[str, Path]:
     return tag[1:], top
 
 
-def get_installer(work: Path) -> Path:
-    """The files of SYNWAVE-OS at its latest release."""
-    version, top = get_source("SYNWAVE-OS", work, "tools/install_cm5.py")
-    say(f"installer SYNWAVE-OS {version}")
+def get_installer(work: Path, unsigned: bool = False) -> Path:
+    """The files of SYNWAVE-OS of its latest release, from its signed package: they are run as root. A release without
+    one is refused; unsigned takes its source instead. A package with a wrong signature is always refused."""
+    tag, assets = latest("SYNWAVE-OS")
+    version = tag[1:]
+    name = f"synwave-os-{version}.tgz"
+    wanted = (name, name + ".sha256", name + ".sig")
+    if any(item not in assets for item in wanted):
+        if not unsigned:
+            raise Stop(f"the release {version} of SYNWAVE-OS has no signed package: nothing was run "
+                       "(--unsigned-installer takes its source instead, which nothing verifies)")
+        version, top = get_source("SYNWAVE-OS", work, "tools/install_cm5.py")
+        say(f"installer SYNWAVE-OS {version} from its source, NOT VERIFIED (--unsigned-installer)")
+        return top / "tools"
+    folder = work / f"installer-{version}"
+    shutil.rmtree(folder, ignore_errors=True)  # nothing of an earlier run is run
+    folder.mkdir(parents=True)
+    for item in wanted:
+        download(assets[item], folder / item)
+    archive = (folder / name).read_bytes()
+    digest = hashlib.sha256(archive).hexdigest()
+    signature = (folder / (name + ".sig")).read_text(encoding="ascii", errors="replace").strip()
+    if (folder / (name + ".sha256")).read_text(encoding="ascii", errors="replace").split()[:1] != [digest] \
+            or not re.fullmatch(r"[0-9a-f]{128}", signature) or not install_cm5.signature_ok(
+                PUBLIC_KEY, f"synwave-pkg/1|os|{version}|{digest}".encode(), bytes.fromhex(signature)):
+        raise Stop(f"{name} does not match its .sha256 and signature: nothing was run")
+    top = folder / "files"
+    try:
+        for member, data in install_cm5.members(archive):
+            target = top.joinpath(*member.split("/"))
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+    except install_cm5.Refused as error:
+        raise Stop(f"{name}: {error}") from error
+    if not (top / "tools" / "install_cm5.py").is_file():
+        raise Stop(f"{name} has no tools/install_cm5.py")
+    say(f"installer SYNWAVE-OS {version}, signature verified")
     return top / "tools"
 
 
@@ -643,6 +678,8 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--lan", action="store_true", help="Studio answers the network, not only this machine")
     p.add_argument("--public-host", help="name or address the browser uses; default: the address of this machine")
     p.add_argument("--work", help="folder for the downloads")
+    p.add_argument("--unsigned-installer", action="store_true",
+                   help="run the source of a SYNWAVE-OS release that has no signed package (not verified)")
     return p
 
 
@@ -657,7 +694,7 @@ def main(arguments: list[str] | None = None) -> int:
         work = Path(options.work) if options.work else (
             Path("/var/cache/synwave-install") if root else Path.home() / ".cache" / "synwave-install")
         work.mkdir(parents=True, exist_ok=True)
-        tools = get_installer(work)
+        tools = get_installer(work, options.unsigned_installer)
         apply = ["--apply"] if options.apply else []
         if options.rollback:
             say("the way back is for the server, Studio, the RF analyzer, BROADCAST and CONTROL; the DAB+ chain stays as it is")
