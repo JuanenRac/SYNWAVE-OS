@@ -70,7 +70,7 @@ AGENT_SETTINGS = "etc/synwave/update-agent.env"
 # There while the owner of the machine chose that the update agent installs nothing.
 UPDATES_OFF = "etc/synwave/updates.off"
 # Watched for a request of the server: they are started with it.
-PATH_UNITS = ("synwave-update.path", "synwave-control.path")
+PATH_UNITS = ("synwave-update.path", "synwave-control.path", "synwave-system-update.path")
 # (file in this repository, place on the machine, mode)
 UNITS = (
     ("systemd/synwave-server.service", "etc/systemd/system/synwave-server.service", 0o644),
@@ -85,6 +85,9 @@ UNITS = (
     ("systemd/synwave-control.service", "etc/systemd/system/synwave-control.service", 0o644),
     ("systemd/synwave-control.path", "etc/systemd/system/synwave-control.path", 0o644),
     ("tools/synwave_control.py", "opt/synwave/control/synwave_control.py", 0o644),
+    ("systemd/synwave-system-update.service", "etc/systemd/system/synwave-system-update.service", 0o644),
+    ("systemd/synwave-system-update.path", "etc/systemd/system/synwave-system-update.path", 0o644),
+    ("tools/system_update.py", "opt/synwave/control/system_update.py", 0o644),
     ("tools/manage_cm5.py", "opt/synwave/control/manage_cm5.py", 0o644),
     ("tools/install_cm5.py", "opt/synwave/control/install_cm5.py", 0o644),
     ("tools/system_cm5.py", "opt/synwave/control/system_cm5.py", 0o644),

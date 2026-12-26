@@ -34,7 +34,8 @@ from install_cm5 import (AGENT_SETTINGS, ANALYZER_OFF, ANALYZER_UNIT, ANALYZER_U
                          REQUIRED, UPDATES_OFF, Installer, Refused)
 
 SERVICES = ("synwave-update.path", "synwave-web.service", "synwave-server.service", "synwave-update.service",
-            "synwave-analyzer.service", "synwave-control.path", "synwave-control.service", "synwave-os-apply.service")
+            "synwave-analyzer.service", "synwave-control.path", "synwave-control.service", "synwave-os-apply.service",
+            "synwave-system-update.path", "synwave-system-update.service")
 DROP_INS = "etc/systemd/system/synwave-server.service.d"
 PROGRAMS = ("opt/synwave", "var/lib/synwave-update", "var/lib/synwave-control")
 # With DynamicUser the state lives in private/ and var/lib/synwave is a link to it.

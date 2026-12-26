@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- Debian packages of the machine from Studio: `synwave-system-update` lists what would be upgraded and upgrades exactly that list (no package removed, never a new release of the distribution, never a restart of the machine). The server offers it only when an administrator switches it on.
+
 - Package build (started by hand) of SYNWAVE-OS, so that its files can be signed, published and installed from Studio.
 
 - Operating system files updatable from Studio: `synwave-os-apply.service` writes the units, the web front and the control scripts of a signed SYNWAVE-OS package, restarts what was running and puts the previous files back when the server or Studio do not answer. An installation keeps the files of its release to go back to.
