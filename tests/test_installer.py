@@ -773,6 +773,30 @@ class InstallerTest(unittest.TestCase):
         self.assertIn("is a link", out)
         self.assertEqual(self.target("server"), "releases/server-1.0.0")
 
+    def installer_of_the_tree(self) -> "install_cm5.Installer":
+        return install_cm5.Installer(install_cm5.parser().parse_args(["--root", str(self.root), "--packages", str(self.packages),
+                                                                  "--public-host", "synwave.local", "--public-key", self.public]))
+
+    def test_the_copy_is_never_written_through_a_link_the_server_left(self):
+        copy = self.root / install_cm5.STATE_COPY
+        (copy / "sub").mkdir(parents=True)
+        (copy / "sub/users.json").write_bytes(b"from the copy")
+        (copy / "users.json").write_bytes(b"from the copy")
+        outside = self.work / "outside"
+        outside.mkdir()
+        (outside / "users.json").write_bytes(b"of the machine")
+        data = self.root / install_cm5.STATE
+        data.mkdir(parents=True)
+        (data / "sub").symlink_to(outside, target_is_directory=True)
+        with self.assertRaisesRegex(install_cm5.Refused, "behind a link"):
+            self.installer_of_the_tree().restore_copy()
+        self.assertEqual((outside / "users.json").read_bytes(), b"of the machine")
+        shutil.rmtree(data)
+        data.symlink_to(outside, target_is_directory=True)
+        with self.assertRaisesRegex(install_cm5.Refused, "is a link"):
+            self.installer_of_the_tree().restore_copy()
+        self.assertEqual((outside / "users.json").read_bytes(), b"of the machine")
+
 
 if __name__ == "__main__":
     unittest.main()

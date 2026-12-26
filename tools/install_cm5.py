@@ -151,6 +151,8 @@ def fingerprint_lines(der: bytes) -> list[str]:
 def state_files(folder: Path) -> dict[str, Path]:
     """The files of the state of the server but the history. A link inside is refused: a copy would not hold its content."""
     # The folder itself is reached through the link systemd makes (var/lib/synwave -> private/synwave).
+    if folder.is_symlink():
+        raise Refused(f"{folder} is a link: the state of the server is not behind one of its own")
     base = folder.resolve()
     found: dict[str, Path] = {}
 
@@ -702,14 +704,19 @@ class Installer:
 
     def restore_copy(self) -> None:
         """Puts the copied files back with the owner the server had; files made since stay."""
+        # The server writes in this folder and this runs as root: a link it left there is not written through.
+        if self.at(STATE).is_symlink():
+            raise Refused(f"/{STATE} is a link: nothing of the copy was written")
         data = self.at(STATE).resolve()
         folder_owner = data.stat()
         for name, path in state_files(self.at(STATE_COPY)).items():
             target = data / name
-            owner = target.stat() if target.is_file() else folder_owner
+            if any(parent.is_symlink() for parent in target.parents if parent != data and data in parent.parents):
+                raise Refused(f"{target} is behind a link: it was not written")
+            owner = target.lstat() if target.is_file() and not target.is_symlink() else folder_owner
             self.write(target, path.read_bytes(), 0o600)
             if self.live:
-                os.chown(target, owner.st_uid, owner.st_gid)
+                os.chown(target, owner.st_uid, owner.st_gid, follow_symlinks=False)
 
     def restore_state(self, with_data: bool = False) -> bool:
         """Puts back what the journal remembers; False when there is no journal. The copy of the state is only put back

@@ -117,7 +117,11 @@ def own(installer: Installer, user: str) -> None:
     install_cm5.state_files(folder)  # refuses links, so that no owner changes outside the folder
     for where, folders, files in os.walk(folder):
         for name in ["."] + folders + files:
-            shutil.chown(os.path.join(where, name), user, user)
+            path = os.path.join(where, name)
+            # The history is not looked at above: a link there would give away what it points at.
+            if name != "." and os.path.islink(path):
+                continue
+            shutil.chown(path, user, user)
     os.chmod(folder, 0o700)
 
 
