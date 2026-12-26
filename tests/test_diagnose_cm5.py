@@ -3,6 +3,7 @@
 # GPL-3.0-or-later - see LICENSE
 """The report of the state of a machine: it prints no secret and one broken part does not stop it."""
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -39,6 +40,24 @@ class DiagnoseTest(unittest.TestCase):
         self.assertIn("token=***", text)
         self.assertNotIn(TOKEN, text)
         self.assertTrue(text.endswith("== end"))
+
+    def test_the_settings_part_says_what_is_switched(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            lines = diagnose_cm5.settings(str(root))
+            self.assertIn("firewall: off", lines)
+            self.assertIn("update agent: not switched off here", lines)
+            self.assertIn("Debian packages from Studio: no order so far, or its report cannot be read", lines)
+            report = root / diagnose_cm5.system_update.REPORT
+            report.parent.mkdir(parents=True)
+            report.write_text('{"state": "failed", "error": "apt_failed", "reboot_required": true, "log": ["token=x"]}',
+                              encoding="utf-8")
+            off = root / diagnose_cm5.install_cm5.UPDATES_OFF
+            off.parent.mkdir(parents=True, exist_ok=True)
+            off.write_text("x", encoding="utf-8")
+            lines = diagnose_cm5.settings(str(root))
+        self.assertIn("update agent: switched off here (manage_cm5.py)", lines)
+        self.assertIn("Debian packages from Studio, last order: failed (apt_failed), a restart of the machine is asked for", lines)
 
     def test_the_stations_show_no_address(self) -> None:
         body = (b'{"chain":{"state":"running"},"output":true,"capacity":{"used":96,"total":864},"on_air_rf":false,'

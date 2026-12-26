@@ -537,6 +537,32 @@ class InstallerTest(unittest.TestCase):
         self.assertEqual((self.target("server"), self.target("studio")), ("releases/server-1.0.0", "releases/studio-1.0.0"))
         self.assertEqual(self.installed()["server"]["previous"]["version"], "1.0.1")
 
+    def test_prune_removes_only_what_nothing_can_go_back_to(self):
+        root = str(self.root)
+        self.assertEqual(self.manage("prune", "--root", root)[0], 1)  # nothing installed
+        self.assertEqual(self.run_installer("--apply")[0], 0)
+        self.assertIn("no old release", self.manage("prune", "--root", root)[1])
+        for version in ("1.0.1", "1.0.2"):
+            self.upgrade_to(version)
+            self.assertEqual(self.run_installer("--apply")[0], 0)
+        releases = self.root / "opt/synwave/releases"
+        for name in ("server-0.9.0", "other-0.1.0", "server-notaversion", "studio-0.9.0"):
+            (releases / name).mkdir()
+            (releases / name / "file").write_text("x", encoding="utf-8")
+        (self.root / "opt/synwave/extra").symlink_to("releases/studio-0.9.0")
+        code, out = self.manage("prune", "--root", root)
+        self.assertEqual(code, 0, out)
+        for name in ("server-1.0.0", "studio-1.0.0", "server-0.9.0"):
+            self.assertIn(f"remove /opt/synwave/releases/{name}", out)
+        self.assertTrue((releases / "server-1.0.0").is_dir(), "a plan removes nothing")
+        code, out = self.manage("prune", "--apply", "--root", root)
+        self.assertEqual(code, 0, out)
+        left = sorted(p.name for p in releases.iterdir() if not p.name.startswith("os-"))
+        self.assertEqual(left, ["other-0.1.0", "server-1.0.1", "server-1.0.2", "server-notaversion", "studio-0.9.0",
+                                "studio-1.0.1", "studio-1.0.2"])
+        self.assertEqual(self.manage("rollback", "--apply", "--root", root)[0], 0)
+        self.assertEqual(self.target("server"), "releases/server-1.0.1")
+
     def test_uninstall_keeps_the_data_unless_purged_and_touches_nothing_else(self):
         root = str(self.root)
         self.assertIn("not installed", self.manage("uninstall", "--root", root)[1])

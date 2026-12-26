@@ -9,11 +9,12 @@
     python3 tools/manage_cm5.py verify --packages <folder> --public-key <64 hex digits>     # no root, changes nothing
     python3 tools/manage_cm5.py fingerprint                                                 # no root, changes nothing
     sudo python3 tools/manage_cm5.py rollback [--component server|studio|analyzer] --apply
+    sudo python3 tools/manage_cm5.py prune --apply                                           # old releases
     sudo python3 tools/manage_cm5.py analyzer off|on --apply                                 # the RF analyzer (simulation)
     sudo python3 tools/manage_cm5.py updates off|on --apply                                  # the update agent
     sudo python3 tools/manage_cm5.py uninstall [--purge] --apply
 
-Without --apply, rollback, analyzer, updates and uninstall only print what they would do. Uninstall removes the programs, the own Node.js
+Without --apply, rollback, prune, analyzer, updates and uninstall only print what they would do. Uninstall removes the programs, the own Node.js
 and the synwave-* units; settings, certificate, users and state stay unless --purge is given. Nothing outside the folders
 and units of SYNWAVE is touched.
 """
@@ -134,6 +135,42 @@ def rollback(installer: Installer, component: str | None, apply: bool) -> list[s
         installer.start_analyzer(steps["analyzer"]["version"], asked=False)
     if "server" in steps and installer.at(install_cm5.STATE_COPY).is_dir():
         lines.append(f"the state was not changed; its copy from before an upgrade is in /{install_cm5.STATE_COPY}")
+    return lines
+
+
+def prune(installer: Installer, apply: bool) -> list[str]:
+    """Removes the releases that nothing can go back to: of each installed part, the version in use and the one before stay,
+    and so does whatever a link under /opt/synwave points at. A folder of a part that is not in the list of installed
+    versions is left alone."""
+    if installer.at(JOURNAL).is_file():
+        raise Refused("a cut installation is waiting: run install_cm5.py --apply first")
+    known = installer.installed()
+    releases = installer.at("opt/synwave/releases")
+    if not known or not releases.is_dir():
+        raise Refused("SYNWAVE is not installed here")
+    kept = set()
+    for entry in known.values():
+        kept.update(part["folder"] for part in (entry, entry.get("previous")) if part)
+    for folder, folders, files in os.walk(installer.at("opt/synwave")):
+        for name in folders + files:
+            path = os.path.join(folder, name)
+            if os.path.islink(path):
+                kept.add(os.path.basename(os.path.normpath(os.readlink(path))))
+    old = []
+    for path in sorted(releases.iterdir()):
+        part = re.fullmatch(r"([a-z][a-z-]*?)-\d+(\.\d+){2,3}", path.name)
+        if part and part.group(1) in known and path.name not in kept and path.is_dir() and not path.is_symlink():
+            old.append(path)
+    if not old:
+        return ["there is no old release to remove"]
+    size = sum(item.lstat().st_size for path in old for item in path.rglob("*") if item.is_file() and not item.is_symlink())
+    lines = [f"remove /opt/synwave/releases/{path.name}" for path in old]
+    lines.append(f"{len(old)} old releases, {size / 1e6:.1f} MB")
+    if not apply:
+        return lines
+    need_root(installer)
+    for path in old:
+        shutil.rmtree(path)
     return lines
 
 
@@ -286,6 +323,7 @@ def main(arguments: list[str] | None = None) -> int:
     show.add_argument("--root", default="/", help="read this folder instead of the system")
     back = actions.add_parser("rollback", help="go back to the previous version")
     back.add_argument("--component", choices=sorted(COMPONENTS))
+    old = actions.add_parser("prune", help="remove the releases that nothing can go back to")
     switch = actions.add_parser("analyzer", help="switch the RF analyzer (simulation) off or on again")
     switch.add_argument("state", choices=("off", "on"))
     agent = actions.add_parser("updates", help="let the update agent install, or not")
@@ -294,7 +332,7 @@ def main(arguments: list[str] | None = None) -> int:
     dab.add_argument("state", choices=("off", "on"))
     remove = actions.add_parser("uninstall", help="remove what the installer put on the machine")
     remove.add_argument("--purge", action="store_true", help="also remove settings, certificate, users and state")
-    for action in (back, remove, switch, agent, dab):
+    for action in (back, old, remove, switch, agent, dab):
         action.add_argument("--apply", action="store_true", help="do it; without it only the plan is printed")
         action.add_argument("--root", default="/", help="work on this folder instead of the system and run no system command")
     o = parser.parse_args(arguments)
@@ -305,6 +343,8 @@ def main(arguments: list[str] | None = None) -> int:
             lines = fingerprint(machine(o.root))
         elif o.action == "rollback":
             lines = rollback(machine(o.root), o.component, o.apply)
+        elif o.action == "prune":
+            lines = prune(machine(o.root), o.apply)
         elif o.action == "analyzer":
             lines = analyzer(machine(o.root), o.state == "on", o.apply)
         elif o.action == "updates":
@@ -318,7 +358,7 @@ def main(arguments: list[str] | None = None) -> int:
         return 1
     for line in lines:
         print(f"[synwave] {line}")
-    if o.action in ("rollback", "analyzer", "updates", "stations", "uninstall"):
+    if o.action in ("rollback", "prune", "analyzer", "updates", "stations", "uninstall"):
         print("[synwave] done" if o.apply else "[synwave] plan only: nothing was changed (--apply does it)")
     return 0
 

@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- `manage_cm5.py prune` removes the old releases that nothing can go back to; it only lists them until `--apply`, and never runs by itself.
+- The diagnosis report says what is switched on or off on the machine and how the last Debian update from Studio ended, and lists the two units that apply them.
 - README files and architecture page (eight languages) brought up to date with what is merged.
 - Debian packages of the machine from Studio: `synwave-system-update` lists what would be upgraded and upgrades exactly that list (no package removed, never a new release of the distribution, never a restart of the machine). The server offers it only when an administrator switches it on.
 

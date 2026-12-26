@@ -26,9 +26,13 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import install_cm5  # noqa: E402
+import system_cm5  # noqa: E402
+import system_update  # noqa: E402
 import update_cm5  # noqa: E402
 
 UNITS = ("synwave-server", "synwave-web", "synwave-analyzer", "synwave-stations", "synwave-update.path", "synwave-control.path",
+         "synwave-system-update.path", "synwave-os-apply",
          "nexuswave-server", "nexuswave-web", "nexuswave-chain")
 PORTS = {8470: "synwave server", 8471: "Studio HTTPS", 8472: "RF analyzer", 8480: "DAB+ stations", 9100: "EDI",
          9101: "ETI", 18543: "NEXUSWAVE HTTPS"}
@@ -161,6 +165,25 @@ def stations() -> list[str]:
     return lines
 
 
+def settings(root: str = "/") -> list[str]:
+    """What has been switched on or off on this machine: the optional system settings, the switches of the installer and
+    the last update of the Debian packages. Names and states only."""
+    installer = system_cm5.machine(root)
+    lines = system_cm5.status(installer)
+    for name, mark in (("RF analyzer", install_cm5.ANALYZER_OFF), ("update agent", install_cm5.UPDATES_OFF)):
+        lines.append(f"{name}: " + ("switched off here (manage_cm5.py)" if installer.at(mark).exists() else "not switched off here"))
+    port = system_cm5.discovery_port(installer)
+    lines.append("discovery of apps: " + (f"on, port {port}/udp" if port else "off"))
+    try:
+        report = json.loads(installer.at(system_update.REPORT).read_text(encoding="utf-8"))
+        lines.append(f"Debian packages from Studio, last order: {report['state']}"
+                     + (f" ({report['error']})" if report.get("error") else "")
+                     + (", a restart of the machine is asked for" if report.get("reboot_required") else ""))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        lines.append("Debian packages from Studio: no order so far, or its report cannot be read")
+    return lines
+
+
 def journal() -> list[str]:
     lines = []
     for unit in UNITS:
@@ -176,7 +199,7 @@ def journal() -> list[str]:
     return lines or ["no warnings of these services since the machine started (the journal needs sudo)"]
 
 
-SECTIONS = (("machine", machine), ("versions", versions), ("services", services), ("ports", ports), ("checks", checks),
+SECTIONS = (("machine", machine), ("versions", versions), ("settings", settings), ("services", services), ("ports", ports), ("checks", checks),
             ("DAB+ stations", stations), ("last warnings", journal))
 
 

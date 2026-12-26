@@ -71,6 +71,8 @@ d=$(mktemp -d) && git clone -q --depth 1 https://github.com/JuanenRac/SYNWAVE-OS
 
 It only reads and prints: the machine (disk, memory, temperature, addresses), the installed versions, the services and who listens on their ports, the checks of `--check`, the state of the DAB+ stations (no stream address) and the last warnings of the services. No password, token or key is printed, and whatever looks like one in a journal line becomes `***`; read it once before you send it.
 
+The report also says what is switched on or off (fixed users, firewall, VPN, time sources, analyzer, update agent, discovery) and how the last order for Debian packages from Studio ended.
+
 ## DAB+ chain
 
 The same command then installs, each part from the latest release of its repository:
@@ -195,6 +197,10 @@ sudo systemctl restart synwave-server synwave-web
 ```
 
 The archive is not encrypted and holds keys: keep it as carefully as the machine.
+
+## Old releases
+
+Each upgrade keeps what it installed under `/opt/synwave/releases`. `sudo python3 SYNWAVE-OS/tools/manage_cm5.py prune` lists what nothing can go back to (of each part the version in use and the one before stay, and whatever a link points at), and `--apply` removes it. It is never done by itself.
 
 ## Services
 
