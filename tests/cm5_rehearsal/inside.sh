@@ -177,6 +177,27 @@ check_pairing() {
   is "$(jq -r '.data.pairing, .data.discovery' <<< "$found" | paste -s -d ' ')" "false true" "pairing and discovery as they come"
 }
 
+radio_units="synwave-fm synwave-broadcastd synwave-supervisor"
+radio() { python3 /work/tools/radio_cm5.py "$@"; }
+# The services of BROADCAST and CONTROL run, are enabled and did not have to be started again; the server reads them.
+radio_active() {
+  for unit in $radio_units; do
+    is "$(systemctl is-enabled "$unit" || true)" enabled "$unit enabled"
+    is "$(systemctl is-active "$unit" || true)" active "$unit active"
+    is "$(systemctl show -p NRestarts --value "$unit")" 0 "restarts of $unit"
+  done
+  [ -S /run/synwave-supervisor/supervisor.sock ] || die "the supervisor has no socket"
+  local session found
+  session="$(syn_login)"
+  for _ in $(seq 1 30); do
+    found="$(curl -fsS --cacert "$synca" -H "authorization: Bearer $session" "$syn/api/broadcast")"
+    jq -e '.data.link == "ok" and .data.supervision.link == "ok"' <<< "$found" > /dev/null && break
+    sleep 1
+  done
+  jq -e '.data.link == "ok" and .data.supervision.link == "ok"' <<< "$found" > /dev/null || die "the server does not read BROADCAST: $found"
+  is "$(status --cacert "$synca" -H "authorization: Bearer $session" "$syn/api/v1/telemetry")" 200 "telemetry with the supervisor"
+}
+
 # An upgrade that does not answer, one that does, the way back, the backup of the state and the uninstall.
 check_lifecycle() {
   public="$(cat /root/public)"
@@ -247,6 +268,7 @@ if [ "${1:-}" = rebooted ]; then
   check_login_is_needed
   check_sessions
   check_analyzer
+  radio_active
   [ "$(kept)" = "$(cat /root/kept)" ] || die "settings or certificates changed"
   check_fingerprint
   echo "REHEARSAL=PASS (after restart)"
@@ -266,6 +288,7 @@ systemctl is-active --quiet neighbours || die "the stand-in of the other softwar
 step "SYNWAVE packages signed with a key of this run"
 openssl genpkey -algorithm ed25519 -out /root/rehearsal-key.pem
 cp /packages/synwave/*.tgz /packages/synwave/*.whl /root/
+mkdir -p /root/radio && mv /root/synwave-broadcast-*.tgz /root/synwave-control-*.tgz /root/radio/
 mkdir -p /root/synwave && mv /root/synwave-*.tgz /root/synwave_analyzer-*.whl /root/synwave/
 public="$("$node" /packages/synwave/sign_package.mjs --key /root/rehearsal-key.pem /root/synwave/*.tgz /root/synwave/*.whl | sed -n 's/^public key: //p')"
 echo "$public" > /root/public
@@ -289,6 +312,21 @@ for kind in broken next; do
   fi
   tar -czf "/root/$kind/synwave-server-$newer.tgz" -C /tmp/repack dist package.json package-lock.json LICENSE
   "$node" /packages/synwave/sign_package.mjs --key /root/rehearsal-key.pem "/root/$kind/synwave-server-$newer.tgz" > /dev/null
+  rm -rf /tmp/repack
+done
+# BROADCAST and CONTROL, signed, and two newer versions of BROADCAST: one whose service stops at once and one that runs.
+"$node" /packages/synwave/sign_package.mjs --key /root/rehearsal-key.pem /root/radio/*.tgz > /dev/null
+first="$(echo /root/radio/synwave-broadcast-*.tgz)"
+current="$(basename "$first" .tgz)"
+current="${current#synwave-broadcast-}"
+newer="${current%.*}.$((${current##*.} + 1))"
+for kind in broken next; do
+  mkdir -p "/root/radio-$kind" /tmp/repack
+  tar -xzf "$first" -C /tmp/repack
+  echo "$newer" > /tmp/repack/VERSION
+  [ "$kind" != broken ] || cp /bin/false /tmp/repack/synwave-broadcastd
+  (cd /tmp/repack && tar -czf "/root/radio-$kind/synwave-broadcast-$newer.tgz" -- *)
+  "$node" /packages/synwave/sign_package.mjs --key /root/rehearsal-key.pem "/root/radio-$kind/synwave-broadcast-$newer.tgz" > /dev/null
   rm -rf /tmp/repack
 done
 for package in /root/nexuswave-*.tgz; do
@@ -360,6 +398,28 @@ check_ports
 check_nodes
 check_sessions
 check_fingerprint
+
+step "BROADCAST and CONTROL: services on, a broken update undone, the way back, off stays off"
+radio install --packages /root/radio --public-key "$public"
+[ ! -e /etc/systemd/system/synwave-fm.service ] || die "a plan wrote something"
+radio install --packages /root/radio --public-key "$public" --apply
+radio_active
+if radio install --packages /root/radio-broken --public-key "$public" --apply; then die "a broken update was accepted"; fi
+radio_active
+is "$(jq -r .broadcast.version /var/lib/synwave-update/radio.json)" "$current" "BROADCAST after a failed update"
+radio install --packages /root/radio-next --public-key "$public" --apply
+radio_active
+radio rollback --apply
+radio_active
+is "$(jq -r .broadcast.version /var/lib/synwave-update/radio.json)" "$current" "BROADCAST after the way back"
+manage_synwave broadcastd off --apply
+radio install --packages /root/radio-next --public-key "$public" --apply
+is "$(systemctl is-active synwave-broadcastd || true)" inactive "synwave-broadcastd stays off"
+manage_synwave broadcastd on --apply
+for _ in $(seq 1 30); do [ -s /var/lib/synwave-air/broadcast_status.json ] && break; sleep 1; done
+radio_active
+all_active
+check_sessions
 
 step "journal"
 journalctl -u synwave-server -u synwave-web -u nexuswave-server -u nexuswave-web -u nexuswave-maintenance --no-pager | tail -n 40

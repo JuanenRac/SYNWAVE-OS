@@ -26,6 +26,12 @@ cannot be installed is said, the others are installed and the command ends with 
 When the stations installer of SYNWAVE-MUX can use the encoder of SYNWAVE, it is given the one of the release; ODR stays
 as its fallback unless --no-odr.
 
+It then installs the programs of SYNWAVE-BROADCAST and SYNWAVE-CONTROL, each from the signed ARM64 package of its latest
+release (radio_cm5.py). The first time, their services are enabled and started (synwave-fm, synwave-broadcastd and the
+SIMULATED synwave-supervisor); none has a radio output or moves hardware. What was switched off with manage_cm5.py stays
+off. A part whose release has no signed package is left out and said. A part that does not stay up is taken back.
+--no-broadcast and --no-control leave them out.
+
 The heavy services are not switched on unless asked: a new installation leaves synwave-stations (--start-stations) and the
 RF analyzer (--start-analyzer) stopped and disabled, and an update keeps each as it was, on or off.
 
@@ -404,6 +410,71 @@ def install_dab(work: Path, apply: bool, start_stations: bool = False, odr: bool
     return failed
 
 
+# ---------------------------------------------------------------- BROADCAST and CONTROL
+RADIO = {"broadcast": "SYNWAVE-BROADCAST", "control": "SYNWAVE-CONTROL"}
+# (unit, unit file, drop-in of the server that says it is switched on)
+RADIO_UNITS = tuple((f"synwave-{name}.service", f"/etc/systemd/system/synwave-{name}.service",
+                     f"/etc/systemd/system/synwave-server.service.d/{drop_in}.conf")
+                    for name, drop_in in (("fm", "onair"), ("broadcastd", "broadcastd"), ("supervisor", "supervisor")))
+
+
+def get_radio(work: Path, parts: list[str]) -> tuple[Path, list[str], list[str]]:
+    """(folder, parts left out, parts that failed). Only the signed package of a latest release is taken."""
+    folder = work / "radio"
+    shutil.rmtree(folder, ignore_errors=True)  # nothing of an earlier run is installed
+    folder.mkdir(parents=True)
+    left, failed = [], []
+    for part in parts:
+        repository = RADIO[part]
+        try:
+            tag, assets = latest(repository)
+            name = f"synwave-{part}-{tag[1:]}.tgz"
+            wanted = (name, name + ".sha256", name + ".sig")
+            if any(item not in assets for item in wanted):
+                say(f"{part} is left out, its services stay off: {repository} {tag[1:]} has no signed ARM64 package "
+                    "(run this again when a later release is out)")
+                left.append(part)
+                continue
+            for item in wanted:
+                download(assets[item], folder / item)
+            say(f"{part} {tag[1:]} downloaded")
+        except (Stop, OSError) as error:
+            say(f"FAIL {part}: {error}")
+            for item in folder.glob(f"synwave-{part}-*"):
+                item.unlink()
+            failed.append(part)
+    return folder, left, failed
+
+
+def install_radio(work: Path, tools: Path, apply: bool, parts: list[str]) -> tuple[list[str], list[str]]:
+    """(parts left out, parts that could not be installed)."""
+    if not parts:
+        return [], []
+    if not (tools / "radio_cm5.py").is_file():
+        say(f"{' and '.join(parts)} left out, their services stay off: this release of SYNWAVE-OS cannot install them yet")
+        return parts, []
+    folder, left, failed = get_radio(work, parts)
+    if len(left) + len(failed) < len(parts):
+        command = [sys.executable, str(tools / "radio_cm5.py"), "install", "--packages", str(folder), "--public-key", PUBLIC_KEY]
+        if subprocess.run(command + (["--apply"] if apply else []), check=False).returncode != 0:
+            failed.append("broadcast or control (see the lines above)")
+    return left, failed
+
+
+def radio_checks() -> list[tuple[bool, str]]:
+    """The services of BROADCAST and CONTROL that are on this machine."""
+    results: list[tuple[bool, str]] = []
+    for unit, place, drop_in in RADIO_UNITS:
+        if not Path(place).is_file():
+            results.append((True, f"note: {unit} is not installed here"))
+        elif not Path(drop_in).is_file():
+            results.append((True, f"note: {unit} is switched off (manage_cm5.py)"))
+        else:
+            state = subprocess.run(["systemctl", "is-active", unit], capture_output=True, text=True, check=False).stdout.strip()
+            results.append((state == "active", f"service {unit}: {state or 'unknown'}"))
+    return results
+
+
 # ---------------------------------------------------------------- checks
 def answer(url: str, context: ssl.SSLContext | None = None, token: str = "") -> tuple[int, bytes]:
     try:
@@ -481,6 +552,8 @@ def checks() -> list[tuple[bool, str]]:
         for good, text in analyzer_checks(installed["analyzer"]["version"]):
             add(good, text)
     for good, text in dab_checks():
+        add(good, text)
+    for good, text in radio_checks():
         add(good, text)
     if host.startswith("127."):
         add(True, "note: HTTPS listens on this machine only (--lan opens it to the network)")
@@ -560,6 +633,8 @@ def parser() -> argparse.ArgumentParser:
     mode.add_argument("--rollback", action="store_true", help="go back to the version that ran before")
     mode.add_argument("--check", action="store_true", help="only check what is installed")
     p.add_argument("--no-dab", action="store_true", help="leave out the DAB+ stations service, the encoder and the tools")
+    p.add_argument("--no-broadcast", action="store_true", help="leave out SYNWAVE-BROADCAST (synwave-fm, synwave-broadcastd)")
+    p.add_argument("--no-control", action="store_true", help="leave out SYNWAVE-CONTROL (the SIMULATED supervisor)")
     p.add_argument("--start-stations", action="store_true",
                    help="switch the DAB+ stations service on (encoder and multiplexer); else it stays as it is, a new one off")
     p.add_argument("--start-analyzer", action="store_true",
@@ -585,8 +660,12 @@ def main(arguments: list[str] | None = None) -> int:
         tools = get_installer(work)
         apply = ["--apply"] if options.apply else []
         if options.rollback:
-            say("the way back is for the server, Studio and the RF analyzer; the DAB+ chain stays as it is")
+            say("the way back is for the server, Studio, the RF analyzer, BROADCAST and CONTROL; the DAB+ chain stays as it is")
             code = subprocess.run([sys.executable, str(tools / "manage_cm5.py"), "rollback", *apply], check=False).returncode
+            if (tools / "radio_cm5.py").is_file():
+                radio = subprocess.run([sys.executable, str(tools / "radio_cm5.py"), "rollback", *apply], check=False).returncode
+                if radio != 3:  # 3: nothing of theirs to go back to
+                    code = radio
             if code == 0 and options.apply:
                 return 0 if check_and_report() else 1
             return code
@@ -606,6 +685,9 @@ def main(arguments: list[str] | None = None) -> int:
         if code != 0:
             return code
         failed = [] if options.no_dab else install_dab(work, options.apply, options.start_stations, not options.no_odr)
+        wanted = [part for part, off in (("broadcast", options.no_broadcast), ("control", options.no_control)) if not off]
+        left, bad = install_radio(work, tools, options.apply, wanted)
+        failed += bad
         if not options.apply:
             return 1 if failed else 0
         good = check_and_report() and not failed
@@ -613,6 +695,8 @@ def main(arguments: list[str] | None = None) -> int:
             say(f"to send the state of this machine: sudo python3 {Path(__file__).resolve().parent / 'diagnose_cm5.py'}")
         if failed:
             say(f"not installed: {', '.join(failed)}")
+        if left:
+            say(f"left out and off, see above: {', '.join(left)}")
         if Path("/etc/synwave/first-admin-token").is_file():
             say("first installation: read the token with 'sudo cat /etc/synwave/first-admin-token', create your user in Studio, "
                 "then 'sudo rm /etc/synwave/first-admin-token'")
