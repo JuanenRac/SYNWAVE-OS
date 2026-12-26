@@ -269,6 +269,25 @@ def install_numpy(apply: bool) -> None:
 
 
 # ---------------------------------------------------------------- DAB+ chain
+def own_folder(component: str, home: str) -> None:
+    """A part the update agent installed is a link to one of its releases. This run writes a folder of its own again, and
+    the record of the agent no longer speaks for it: the version is read from the folder."""
+    link = Path(home)
+    if not link.is_symlink():
+        return
+    copy = link.with_name(link.name + ".new")
+    shutil.rmtree(copy, ignore_errors=True)
+    shutil.copytree(link.resolve(), copy)
+    link.unlink()
+    copy.rename(link)
+    try:
+        known = json.loads(Path(INSTALLED).read_text(encoding="utf-8"))
+        if known.pop(component, None) is not None:
+            Path(INSTALLED).write_text(json.dumps(known), encoding="utf-8")
+    except (OSError, ValueError):
+        pass
+
+
 def unit_state(unit: str) -> tuple[bool, bool]:
     """(enabled, active) of a unit; (False, False) for one that is not there."""
     enabled, active = (subprocess.run(["systemctl", verb, "--quiet", unit], check=False).returncode == 0
@@ -305,6 +324,7 @@ def install_stations(work: Path, apply: bool, start: bool = False, odr: bool = T
         say(f"plan: DAB+ stations service of SYNWAVE-MUX {version} (encoder, multiplexer, ffmpeg, alsa-utils; no radio output)")
         return
     say(f"DAB+ stations service, SYNWAVE-MUX {version}")
+    own_folder("mux", STATIONS_HOME)
     script = top / "tools" / "install_stations.sh"
     command = ["sh", str(script), *stations_options(script, work, odr)]
     before = unit_state("synwave-stations.service")
@@ -330,6 +350,7 @@ def install_encoder(work: Path, apply: bool) -> None:
     install = ("install", "-y", "--no-install-recommends", "--no-upgrade", "alsa-utils", "cmake", "g++", "make")
     if not (apt_get(*install) or (apt_get("update") and apt_get(*install))):
         raise Stop("alsa-utils, cmake, g++ and make could not be installed with apt")
+    own_folder("encoder", ENCODER_HOME)
     home = Path(ENCODER_HOME)
     if read(str(home / "VERSION")).strip() == version and all((home / name).is_file() for name in ENCODER_PROGRAMS):
         say(f"encoder {version} already there")
@@ -356,6 +377,7 @@ def install_tools(work: Path, apply: bool) -> None:
     if not apply:
         say(f"plan: SYNWAVE-TOOLS {version} into {TOOLS_HOME}, command synwave-tools")
         return
+    own_folder("tools", TOOLS_HOME)
     home = Path(TOOLS_HOME)
     shutil.rmtree(home, ignore_errors=True)
     shutil.copytree(top / "src" / "synwave_tools", home / "synwave_tools", ignore=shutil.ignore_patterns("__pycache__"))

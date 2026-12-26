@@ -1,0 +1,13 @@
+# =============================================================================
+# SYNWAVE - systemd/synwave-system-update.path
+# Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+# GPL-3.0-or-later - see LICENSE
+# =============================================================================
+[Unit]
+Description=Watch for a SYNWAVE system packages request
+
+[Path]
+PathExists=/var/lib/synwave/control/system.json
+
+[Install]
+WantedBy=multi-user.target
