@@ -18,13 +18,15 @@ verifies the signature of each package with the key below and puts the previous 
 not answer. The RF analyzer comes with them when its latest release carries a signed wheel: it runs in simulation. After --apply the checks run by
 themselves. Nothing here can make the equipment transmit.
 
-It then leaves the DAB+ chain of this computer ready, each part from the latest release of its repository: the encoder
-programs of SYNWAVE-ENCODER (built here, no service of their own, there before the stations are set up); the streaming
-stations service of SYNWAVE-MUX (ffmpeg, ODR-AudioEnc, ODR-PadEnc and alsa-utils from the Debian archive, the multiplexer
-built here), which the server is pointed at; and the SYNWAVE-TOOLS programs (command synwave-tools). ETI and EDI are its only outputs: there is no radio. A part that
-cannot be installed is said, the others are installed and the command ends with an error. --no-dab leaves all three out.
-When the stations installer of SYNWAVE-MUX can use the encoder of SYNWAVE, it is given the one of the release; ODR stays
-as its fallback unless --no-odr.
+It then leaves the DAB+ chain of this computer ready, each part from the signed package of the latest release of its
+repository, checked (checksum and signature) before anything of it is run or installed, with nothing compiled here: the
+encoder programs of SYNWAVE-ENCODER (no service of their own, there before the stations are set up); the streaming
+stations service of SYNWAVE-MUX, set up by the installer of its package (ffmpeg, ODR-AudioEnc, ODR-PadEnc and alsa-utils
+from the Debian archive), which the server is pointed at; and the programs of SYNWAVE-TOOLS (command synwave-tools, with
+its native receiver synwave-rx). ETI and EDI are its only outputs: there is no radio. A part whose release has no signed
+package is refused. A part that cannot be installed is said, the others are installed and the command ends with an error.
+--no-dab leaves all three out. ODR stays as the fallback encoder unless --no-odr. --unsigned-dab (off) takes a part
+without a signed package from the source of its release and compiles it here, as root: nothing verifies that.
 
 It then installs the programs of SYNWAVE-BROADCAST and SYNWAVE-CONTROL, each from the signed ARM64 package of its latest
 release (radio_cm5.py). The first time, their services are enabled and started (synwave-fm, synwave-broadcastd and the
@@ -80,12 +82,15 @@ STATIONS_HOME = "/opt/synwave/dab"
 STATIONS_TOKEN = "/etc/synwave/stations-token"
 ENCODER_HOME = "/opt/synwave/encoder"
 ENCODER_PROGRAMS = ("synwave-encoderd", "synwave-aacenc")
+# processor of this computer: (end of the package name, machine number of an ELF program)
+PROCESSORS = {"aarch64": ("", 0xB7), "x86_64": ("-amd64", 0x3E)}
 TOOLS_HOME = "/opt/synwave/dab-tools"
 TOOLS_COMMAND = "/usr/local/bin/synwave-tools"
 TOOLS_SCRIPT = f"""#!/bin/sh
 # Written by SYNWAVE (tools/update_cm5.py). The programs of SYNWAVE-TOOLS: synwave-tools receiver|inspector|convert|discover ...
 [ -n "$1" ] || {{ echo "usage: synwave-tools receiver|inspector|convert|discover [options]" >&2; exit 2; }}
 tool="$1"; shift
+[ ! -x {TOOLS_HOME}/synwave-rx ] || export SYNWAVE_RX="${{SYNWAVE_RX-{TOOLS_HOME}/synwave-rx}}"
 PYTHONPATH={TOOLS_HOME} exec python3 -m "synwave_tools.$tool" "$@"
 """
 
@@ -178,21 +183,16 @@ def get_source(repository: str, work: Path, wanted: str) -> tuple[str, Path]:
     return tag[1:], top
 
 
-def get_installer(work: Path, unsigned: bool = False) -> Path:
-    """The files of SYNWAVE-OS of its latest release, from its signed package: they are run as root. A release without
-    one is refused; unsigned takes its source instead. A package with a wrong signature is always refused."""
-    tag, assets = latest("SYNWAVE-OS")
+def signed_package(part: str, repository: str, work: Path, suffix: str = "") -> tuple[str, Path] | None:
+    """(version, folder) of the files of the signed package of a part in the latest release, unpacked afresh; None when
+    that release has none. A package with a wrong signature is always refused."""
+    tag, assets = latest(repository)
     version = tag[1:]
-    name = f"synwave-os-{version}.tgz"
+    name = f"synwave-{part}-{version}{suffix}.tgz"
     wanted = (name, name + ".sha256", name + ".sig")
     if any(item not in assets for item in wanted):
-        if not unsigned:
-            raise Stop(f"the release {version} of SYNWAVE-OS has no signed package: nothing was run "
-                       "(--unsigned-installer takes its source instead, which nothing verifies)")
-        version, top = get_source("SYNWAVE-OS", work, "tools/install_cm5.py")
-        say(f"installer SYNWAVE-OS {version} from its source, NOT VERIFIED (--unsigned-installer)")
-        return top / "tools"
-    folder = work / f"installer-{version}"
+        return None
+    folder = work / f"package-{part}-{version}"
     shutil.rmtree(folder, ignore_errors=True)  # nothing of an earlier run is run
     folder.mkdir(parents=True)
     for item in wanted:
@@ -202,7 +202,7 @@ def get_installer(work: Path, unsigned: bool = False) -> Path:
     signature = (folder / (name + ".sig")).read_text(encoding="ascii", errors="replace").strip()
     if (folder / (name + ".sha256")).read_text(encoding="ascii", errors="replace").split()[:1] != [digest] \
             or not re.fullmatch(r"[0-9a-f]{128}", signature) or not install_cm5.signature_ok(
-                PUBLIC_KEY, f"synwave-pkg/1|os|{version}|{digest}".encode(), bytes.fromhex(signature)):
+                PUBLIC_KEY, f"synwave-pkg/1|{part}|{version}|{digest}".encode(), bytes.fromhex(signature)):
         raise Stop(f"{name} does not match its .sha256 and signature: nothing was run")
     top = folder / "files"
     try:
@@ -212,10 +212,59 @@ def get_installer(work: Path, unsigned: bool = False) -> Path:
             target.write_bytes(data)
     except install_cm5.Refused as error:
         raise Stop(f"{name}: {error}") from error
+    say(f"{part} {version}, signature verified")
+    return version, top
+
+
+def get_installer(work: Path, unsigned: bool = False) -> Path:
+    """The files of SYNWAVE-OS of its latest release, from its signed package: they are run as root. A release without
+    one is refused; unsigned takes its source instead. A package with a wrong signature is always refused."""
+    found = signed_package("os", "SYNWAVE-OS", work)
+    if found is None:
+        if not unsigned:
+            raise Stop("the latest release of SYNWAVE-OS has no signed package: nothing was run "
+                       "(--unsigned-installer takes its source instead, which nothing verifies)")
+        version, top = get_source("SYNWAVE-OS", work, "tools/install_cm5.py")
+        say(f"installer SYNWAVE-OS {version} from its source, NOT VERIFIED (--unsigned-installer)")
+        return top / "tools"
+    top = found[1]
     if not (top / "tools" / "install_cm5.py").is_file():
-        raise Stop(f"{name} has no tools/install_cm5.py")
-    say(f"installer SYNWAVE-OS {version}, signature verified")
+        raise Stop("the package of SYNWAVE-OS has no tools/install_cm5.py")
     return top / "tools"
+
+
+def processor() -> tuple[str, int]:
+    """(end of the package name, ELF machine) of this computer."""
+    found = PROCESSORS.get(platform.machine())
+    if found is None:
+        raise Stop(f"no packages for {platform.machine()}")
+    return found
+
+
+def is_program(path: Path) -> bool:
+    """True when the file is an ELF program of this processor."""
+    with path.open("rb") as handle:
+        head = handle.read(20)
+    return head[:5] == b"\x7fELF\x02" and int.from_bytes(head[18:20], "little") == processor()[1]
+
+
+def dab_package(part: str, work: Path, needed: tuple[str, ...], programs: tuple[str, ...],
+                unsigned: bool) -> tuple[str, Path] | None:
+    """(version, folder) of the signed package of a part of the DAB+ chain, with the files it needs. None: there is no
+    package that will do and unsigned allows its source; else that is refused."""
+    repository = f"SYNWAVE-{part.upper()}"
+    found = signed_package(part, repository, work, processor()[0])
+    missing = [] if found is None else [name for name in needed if not (found[1] / name).is_file()]
+    if found is None or missing:
+        if unsigned:
+            return None
+        what = f"its package has no {missing[0]} yet" if missing else "it has no signed package for this processor"
+        raise Stop(f"the latest release of {repository}: {what}; nothing was run (run this again when a later release "
+                   "is out; --unsigned-dab takes its source instead, which nothing verifies)")
+    for name in programs:
+        if not is_program(found[1] / name):
+            raise Stop(f"{repository}: {name} is not a program for {platform.machine()}")
+    return found
 
 
 def get_node(work: Path) -> tuple[Path, str]:
@@ -357,20 +406,28 @@ def stations_options(script: Path, work: Path, odr: bool) -> list[str]:
     return options
 
 
-def install_stations(work: Path, apply: bool, start: bool = False, odr: bool = True) -> None:
-    """The streaming stations service of SYNWAVE-MUX: encoder, multiplexer and the API the server asks. Its installer
-    starts it; unless start is asked it is left as it was before (a new one: stopped and disabled)."""
-    version, top = get_source("SYNWAVE-MUX", work, "tools/install_stations.sh")
+def install_stations(work: Path, apply: bool, start: bool = False, odr: bool = True, unsigned: bool = False) -> None:
+    """The streaming stations service of SYNWAVE-MUX: multiplexer and the API the server asks. The installer of its
+    package starts it; unless start is asked it is left as it was before (a new one: stopped and disabled)."""
+    programs = ("synwave-muxd", "libsynwave-leveller.so")
+    found = dab_package("mux", work, ("install_stations.sh", "synwave_stations.py", *programs), programs, unsigned)
+    if found is None:
+        version, top = get_source("SYNWAVE-MUX", work, "tools/install_stations.sh")
+        script = top / "tools" / "install_stations.sh"
+        say(f"SYNWAVE-MUX {version} from its source, NOT VERIFIED (--unsigned-dab)")
+    else:
+        version, top = found
+        script = top / "install_stations.sh"
     if not apply:
-        say(f"plan: DAB+ stations service of SYNWAVE-MUX {version} (encoder, multiplexer, ffmpeg, alsa-utils; no radio output)")
+        say(f"plan: DAB+ stations service of SYNWAVE-MUX {version} (multiplexer, ffmpeg, alsa-utils; no radio output)")
         return
     say(f"DAB+ stations service, SYNWAVE-MUX {version}")
     own_folder("mux", STATIONS_HOME)
-    script = top / "tools" / "install_stations.sh"
-    command = ["sh", str(script), *stations_options(script, work, odr)]
+    options = stations_options(script, work, odr) if found is None else \
+        ["--programs", str(top), *([] if odr else ["--no-odr"])]
     before = unit_state("synwave-stations.service")
     try:
-        done = subprocess.run(command, check=False, stdin=subprocess.DEVNULL)
+        done = subprocess.run(["sh", str(script), *options], check=False, stdin=subprocess.DEVNULL)
     finally:
         if not start and Path(STATIONS_UNIT).is_file():
             put_back("synwave-stations.service", before)
@@ -382,46 +439,71 @@ def install_stations(work: Path, apply: bool, start: bool = False, odr: bool = T
         (Path(STATIONS_HOME) / "VERSION").write_text(version + "\n", encoding="utf-8")
 
 
-def install_encoder(work: Path, apply: bool) -> None:
-    """The programs of SYNWAVE-ENCODER, built here. No service of their own: the chain and the stations run them."""
-    version, top = get_source("SYNWAVE-ENCODER", work, "CMakeLists.txt")
+def put_program(source: Path, target: Path) -> None:
+    """Beside and then in place: a program that is running is not written over."""
+    fresh = target.with_name(target.name + ".new")
+    shutil.copyfile(source, fresh)
+    os.chmod(fresh, 0o755)
+    os.replace(fresh, target)
+
+
+def install_encoder(work: Path, apply: bool, unsigned: bool = False) -> None:
+    """The programs of SYNWAVE-ENCODER. No service of their own: the chain and the stations run them."""
+    found = dab_package("encoder", work, ENCODER_PROGRAMS, ENCODER_PROGRAMS, unsigned)
+    if found is None:
+        version, top = get_source("SYNWAVE-ENCODER", work, "CMakeLists.txt")
+        say(f"SYNWAVE-ENCODER {version} from its source, NOT VERIFIED (--unsigned-dab)")
+    else:
+        version, top = found
     if not apply:
-        say(f"plan: build SYNWAVE-ENCODER {version} into {ENCODER_HOME}, with alsa-utils for its sound card inputs")
+        how = "build" if found is None else "install"
+        say(f"plan: {how} SYNWAVE-ENCODER {version} into {ENCODER_HOME}, with alsa-utils for its sound card inputs")
         return
-    install = ("install", "-y", "--no-install-recommends", "--no-upgrade", "alsa-utils", "cmake", "g++", "make")
+    packages = ("alsa-utils",) if found else ("alsa-utils", "cmake", "g++", "make")
+    install = ("install", "-y", "--no-install-recommends", "--no-upgrade", *packages)
     if not (apt_get(*install) or (apt_get("update") and apt_get(*install))):
-        raise Stop("alsa-utils, cmake, g++ and make could not be installed with apt")
+        raise Stop(f"{', '.join(packages)} could not be installed with apt")
     own_folder("encoder", ENCODER_HOME)
     home = Path(ENCODER_HOME)
-    if read(str(home / "VERSION")).strip() == version and all((home / name).is_file() for name in ENCODER_PROGRAMS):
-        say(f"encoder {version} already there")
-        return
-    say(f"building SYNWAVE-ENCODER {version}")
-    build = work / f"build-encoder-{version}"
-    for command in (["cmake", "-S", str(top), "-B", str(build), "-DCMAKE_BUILD_TYPE=Release"],
-                    ["cmake", "--build", str(build), "--target", *ENCODER_PROGRAMS, "-j", "2"]):
-        if subprocess.run(command, check=False, stdin=subprocess.DEVNULL).returncode != 0:
-            raise Stop("the encoder could not be built: see the lines above")
+    built = top
+    if found is None:
+        built = work / f"build-encoder-{version}"
+        shutil.rmtree(built, ignore_errors=True)
+        for command in (["cmake", "-S", str(top), "-B", str(built), "-DCMAKE_BUILD_TYPE=Release"],
+                        ["cmake", "--build", str(built), "--target", *ENCODER_PROGRAMS, "-j", "2"]):
+            if subprocess.run(command, check=False, stdin=subprocess.DEVNULL).returncode != 0:
+                raise Stop("the encoder could not be built: see the lines above")
     home.mkdir(parents=True, exist_ok=True)
     for name in ENCODER_PROGRAMS:
-        # Beside and then in place: a program that is running is not written over.
-        shutil.copyfile(build / name, home / f"{name}.new")
-        os.chmod(home / f"{name}.new", 0o755)
-        os.replace(home / f"{name}.new", home / name)
+        put_program(built / name, home / name)
     (home / "VERSION").write_text(version + "\n", encoding="utf-8")
-    shutil.rmtree(build, ignore_errors=True)
+    if found is None:
+        shutil.rmtree(built, ignore_errors=True)
 
 
-def install_tools(work: Path, apply: bool) -> None:
-    """The Python programs of SYNWAVE-TOOLS (analyzers, converter, software receiver)."""
-    version, top = get_source("SYNWAVE-TOOLS", work, "src/synwave_tools/receiver.py")
+def install_tools(work: Path, apply: bool, unsigned: bool = False) -> None:
+    """The programs of SYNWAVE-TOOLS (analyzers, converter, software receiver)."""
+    found = dab_package("tools", work, ("synwave_tools/receiver.py",), (), unsigned)
+    if found is None:
+        version, top = get_source("SYNWAVE-TOOLS", work, "src/synwave_tools/receiver.py")
+        say(f"SYNWAVE-TOOLS {version} from its source, NOT VERIFIED (--unsigned-dab)")
+        python, native = top / "src" / "synwave_tools", None
+    else:
+        version, top = found
+        python, native = top / "synwave_tools", top / "synwave-rx"
+        if not native.is_file():  # an earlier release: the receiver in Python does the work
+            native = None
+        elif not is_program(native):
+            raise Stop(f"SYNWAVE-TOOLS: synwave-rx is not a program for {platform.machine()}")
     if not apply:
         say(f"plan: SYNWAVE-TOOLS {version} into {TOOLS_HOME}, command synwave-tools")
         return
     own_folder("tools", TOOLS_HOME)
     home = Path(TOOLS_HOME)
     shutil.rmtree(home, ignore_errors=True)
-    shutil.copytree(top / "src" / "synwave_tools", home / "synwave_tools", ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copytree(python, home / "synwave_tools", ignore=shutil.ignore_patterns("__pycache__"))
+    if native is not None:
+        put_program(native, home / "synwave-rx")
     (home / "VERSION").write_text(version + "\n", encoding="utf-8")
     command = Path(TOOLS_COMMAND)
     command.parent.mkdir(parents=True, exist_ok=True)
@@ -430,7 +512,7 @@ def install_tools(work: Path, apply: bool) -> None:
     say(f"SYNWAVE-TOOLS {version} installed (command synwave-tools)")
 
 
-def install_dab(work: Path, apply: bool, start_stations: bool = False, odr: bool = True) -> list[str]:
+def install_dab(work: Path, apply: bool, start_stations: bool = False, odr: bool = True, unsigned: bool = False) -> list[str]:
     """The parts of the DAB+ chain, each on its own. Returns what could not be installed."""
     os.umask(0o022)
     failed = []
@@ -438,7 +520,7 @@ def install_dab(work: Path, apply: bool, start_stations: bool = False, odr: bool
     # The encoder first: the stations service finds it in place when it is set up.
     for name, step in (("encoder", install_encoder), ("stations service", install_stations), ("tools", install_tools)):
         try:
-            step(work, apply, **(chosen if step is install_stations else {}))
+            step(work, apply, **(chosen if step is install_stations else {}), **({"unsigned": True} if unsigned else {}))
         except (Stop, OSError, tarfile.TarError, shutil.Error) as error:
             say(f"FAIL {name}: {error}")
             failed.append(name)
@@ -680,6 +762,8 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--work", help="folder for the downloads")
     p.add_argument("--unsigned-installer", action="store_true",
                    help="run the source of a SYNWAVE-OS release that has no signed package (not verified)")
+    p.add_argument("--unsigned-dab", action="store_true",
+                   help="take a part of the DAB+ chain that has no signed package from its source and compile it here (not verified)")
     return p
 
 
@@ -721,7 +805,8 @@ def main(arguments: list[str] | None = None) -> int:
         code = subprocess.run(command, check=False).returncode
         if code != 0:
             return code
-        failed = [] if options.no_dab else install_dab(work, options.apply, options.start_stations, not options.no_odr)
+        failed = [] if options.no_dab else install_dab(work, options.apply, options.start_stations, not options.no_odr,
+                                                       options.unsigned_dab)
         wanted = [part for part, off in (("broadcast", options.no_broadcast), ("control", options.no_control)) if not off]
         left, bad = install_radio(work, tools, options.apply, wanted)
         failed += bad

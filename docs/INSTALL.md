@@ -83,8 +83,10 @@ The same command then installs, each part from the latest release of its reposit
 | Part | What it leaves |
 |---|---|
 | SYNWAVE-MUX | service `synwave-stations` (`127.0.0.1:8480`, ETI on `9101`, EDI on `9100`, loopback only; off until you switch it on), with ffmpeg, alsa-utils and the encoder; the server is pointed at it, so Studio and the screen create and edit the multiplex |
-| SYNWAVE-ENCODER | `synwave-encoderd` and `synwave-aacenc` in `/opt/synwave/encoder`, built on the machine before the stations service; no service of its own |
-| SYNWAVE-TOOLS | the command `synwave-tools receiver`, `inspector`, `convert` or `discover` |
+| SYNWAVE-ENCODER | `synwave-encoderd` and `synwave-aacenc` in `/opt/synwave/encoder`, from the signed package of its release, installed before the stations service; no service of its own |
+| SYNWAVE-TOOLS | the command `synwave-tools receiver`, `inspector`, `convert` or `discover`, with the native receiver `synwave-rx` |
+
+Each of the three comes from the signed package of the latest release of its repository (`synwave-mux-X.Y.Z.tgz`, `synwave-encoder-X.Y.Z.tgz`, `synwave-tools-X.Y.Z.tgz`, with `.sha256` and `.sig`; on x86-64 the ones ending in `-amd64.tgz`), checked before anything of it is run, and nothing is compiled on the machine. A release without the package is refused and said. `--unsigned-dab` (off) takes such a part from the source of its release and compiles it, as root, which nothing verifies.
 
 Which encoder the stations use is decided by SYNWAVE-MUX (`docs/STATIONS.md`): releases that bring the encoder of SYNWAVE use it as shipped, with ODR-AudioEnc and ODR-PadEnc (ODR-AudioEnc is in Debian `non-free`) installed as the fallback; `--no-odr` leaves ODR out. Older releases encode with ODR-AudioEnc.
 

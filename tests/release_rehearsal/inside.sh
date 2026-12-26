@@ -70,7 +70,7 @@ fi
 
 folder="/older/${2:?the older installation}"
 # Its stations service is switched on: the report at the end reads it.
-[ "${3:-}" != dab ] || update="${update% --no-dab} --start-stations"
+[ "${3:-}" != dab ] || update="${update% --no-dab} --start-stations $(bash /work/tests/release_rehearsal/dab_option.sh)"
 step "an older installation ($2), made with the installer of its time"
 openssl genpkey -algorithm ed25519 -out /root/key.pem
 mkdir /root/older
