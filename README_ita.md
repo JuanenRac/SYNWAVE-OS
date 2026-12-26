@@ -95,6 +95,8 @@ Sulla macchina si può produrre un rapporto di diagnosi in sola lettura, senza p
 
 L'agente di aggiornamento viene installato pronto, e l'aggiornamento resta spento finché un amministratore non lo accende in Studio; `manage_cm5.py updates off|on` lo blocca o lo consente sulla macchina. Un amministratore può inoltre riavviare il server da Studio (attivo su una macchina installata, disattivabile) e accendere o spegnere il servizio dell'analizzatore RF (una nuova installazione lo lascia spento).
 
+Il comando che aggiorna un modulo di calcolo prende l'installatore dal pacchetto firmato dell'ultima versione pubblicata e lo verifica prima di eseguirlo.
+
 ## 📊 Stato del progetto
 
 | Voce | Stato |

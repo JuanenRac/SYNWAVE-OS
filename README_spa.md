@@ -95,6 +95,8 @@ En la máquina se puede sacar un informe de diagnóstico de solo lectura, sin co
 
 El agente de actualización queda instalado y preparado, y la actualización sigue apagada hasta que un administrador la enciende en Studio; `manage_cm5.py updates off|on` la impide o la permite en la máquina. Un administrador puede además reiniciar el servidor desde Studio (encendido en una máquina instalada, se puede apagar) y encender o apagar el servicio del analizador de RF (una instalación nueva lo deja apagado).
 
+El comando que actualiza un módulo de cómputo toma el instalador del paquete firmado de la última versión publicada y lo verifica antes de ejecutarlo.
+
 ## 📊 Estado del proyecto
 
 | Elemento | Estado |

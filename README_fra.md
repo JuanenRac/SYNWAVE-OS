@@ -95,6 +95,8 @@ Un rapport de diagnostic en lecture seule, sans mot de passe ni clé, peut être
 
 L'agent de mise à jour est installé prêt, et la mise à jour elle-même reste désactivée jusqu'à ce qu'un administrateur l'active dans Studio ; `manage_cm5.py updates off|on` la bloque ou l'autorise sur la machine. Un administrateur peut aussi redémarrer le serveur depuis Studio (activé sur une machine installée, désactivable) et activer ou désactiver le service de l'analyseur RF (une nouvelle installation le laisse désactivé).
 
+La commande qui met à jour un module de calcul prend l'installateur dans le paquet signé de la dernière version publiée et le vérifie avant de l'exécuter.
+
 ## 📊 État du projet
 
 | Élément | État |
