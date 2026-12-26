@@ -36,6 +36,20 @@ if [ -d "$sources/SYNWAVE-BROADCAST" ] && [ -d "$sources/SYNWAVE-CONTROL" ]; the
   done
   rm -rf "$parts"
 fi
+# The parts of the DAB+ chain, built for this processor and packed by the script of each repository.
+for name in SYNWAVE-MUX SYNWAVE-ENCODER SYNWAVE-TOOLS; do
+  [ -d "$sources/$name" ] || continue
+  case "$name" in
+    SYNWAVE-MUX) from=.; targets="synwave-muxd synwave-leveller" ;;
+    SYNWAVE-ENCODER) from=.; targets="synwave-encoderd synwave-aacenc" ;;
+    *) from=src/native; targets=synwave-rx ;;
+  esac
+  processor=arm64
+  [ "$(uname -m)" = aarch64 ] || processor=amd64
+  # shellcheck disable=SC2086
+  (cd "$sources/$name" && cmake -S "$from" -B build -DCMAKE_BUILD_TYPE=Release > /dev/null && cmake --build build --target $targets -j 4 > /dev/null &&
+    python3 tools/make_package.py --build build --out "$out/synwave" --arch "$processor")
+done
 cp "$sources/SYNWAVE-SERVER/tools/sign_package.mjs" "$sources/SYNWAVE-INFRA/scripts/backup_machine.py" "$out/synwave/"
 [ -z "$only" ] || exit 0
 cd "$sources/NEXUSWAVE-SERVER"

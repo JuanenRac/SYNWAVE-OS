@@ -67,7 +67,8 @@ step() {  # name, repo, script, options...
   # The heavy services of SYNWAVE stay off unless asked; this run looks at them.
   if fetch "$repo" && { ! grep -qs -- '--start-stations' "$base/$repo/$script" || set -- "$@" --start-stations --start-analyzer; } && sudo --preserve-env=GITHUB_TOKEN python3 "$base/$repo/$script" "$@" $apply; then res+=("$name: OK"); else res+=("$name: FAIL"); fi
 }
-step "SYNWAVE" SYNWAVE-OS tools/update_cm5.py --lan
+# shellcheck disable=SC2046
+step "SYNWAVE" SYNWAVE-OS tools/update_cm5.py --lan $(bash /work/tests/release_rehearsal/dab_option.sh)
 step "NEXUSWAVE" NEXUSWAVE-SERVER deploy/update.py --lan
 [ -n "$chain" ] && step "SIMULATED FM CHAIN" NEXUSWAVE-NODE-IP-MPX deploy/install_chain.py
 if [ -n "$chain" ]; then

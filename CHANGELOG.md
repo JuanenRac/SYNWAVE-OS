@@ -8,6 +8,7 @@ All notable changes to this project are documented here.
 - Putting back the copy of the state of the server never writes through a link found in the data folder.
 - `system_cm5.py users on|off` leaves links in the history alone when it changes owners.
 - README files and architecture page (eight languages) brought up to date with what is merged.
+- `update_cm5.py` installs the DAB+ chain (SYNWAVE-MUX, SYNWAVE-ENCODER, SYNWAVE-TOOLS with `synwave-rx`) only from the signed packages of their latest releases, on arm64 and amd64, and compiles nothing; a part without one is refused. The new option `--unsigned-dab` (off by default) takes its source instead.
 
 ## [0.0.8] - Install and start the FM engine, broadcast and supervisor services
 

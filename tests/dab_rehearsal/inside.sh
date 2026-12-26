@@ -92,6 +92,9 @@ step "no radio output, no port of the DAB+ chain open to the network"
 ss -ltn | grep -E ':(8470|8472|8480|9100|9101) ' | grep -v '127.0.0.1' && die "a local port listens on the network"
 arecord --version > /dev/null || die "alsa-utils is missing"
 for program in synwave-encoderd synwave-aacenc; do test -x "/opt/synwave/encoder/$program" || die "$program is missing"; done
+if [ "$mode" = main ]; then
+  /opt/synwave/dab-tools/synwave-rx --help > /dev/null || die "synwave-rx is missing"
+fi
 
 step "a DAB+ multiplex made and changed as from Studio and the screen"
 tone
