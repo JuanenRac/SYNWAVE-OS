@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.0.7] - Updates from a client, system packages, on-air files and supervisor switch
+
 - `manage_cm5.py onair on|off`: the server gets the order file of a warning and the status file of `synwave-fm` (SYNWAVE-BROADCAST) in a folder they share, with `synwave-fm` as a service. Off as installed.
 - `manage_cm5.py supervisor on|off`: the simulated supervisor of SYNWAVE-CONTROL as a service the server uses, with the limits of the unit, the reference limits and the strict reference option. Off as installed.
 - `manage_cm5.py prune` removes the old releases that nothing can go back to; it only lists them until `--apply`, and never runs by itself.
