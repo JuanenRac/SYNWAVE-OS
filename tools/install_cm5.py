@@ -91,6 +91,7 @@ UNITS = (
     ("tools/manage_cm5.py", "opt/synwave/control/manage_cm5.py", 0o644),
     ("tools/install_cm5.py", "opt/synwave/control/install_cm5.py", 0o644),
     ("tools/system_cm5.py", "opt/synwave/control/system_cm5.py", 0o644),
+    ("tools/air_cm5.py", "opt/synwave/control/air_cm5.py", 0o644),
     ("systemd/synwave-os-apply.service", "etc/systemd/system/synwave-os-apply.service", 0o644),
 )
 SETTINGS = ("synwave.env", "update.env", "update-agent.env", "web.env")

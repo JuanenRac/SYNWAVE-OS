@@ -104,6 +104,22 @@ for _ in $(seq 1 30); do curl -s -o /dev/null http://127.0.0.1:8480/ && break; s
 python3 /work/tests/dab_rehearsal/operate.py "$url" make
 received
 
+if [ "$mode" = main ]; then
+  step "the files of the broadcast side and the simulated supervisor, off as installed"
+  [ ! -e /etc/systemd/system/synwave-fm.service ] && [ ! -e /etc/systemd/system/synwave-supervisor.service ] || die "switched on"
+  python3 /work/tools/manage_cm5.py onair on --program /main/programs/synwave-fm --apply
+  python3 /work/tools/manage_cm5.py supervisor on --program /main/programs/synwave-supervisor-sim \
+    --limits /main/programs/limits.cfg --reference-limits /main/programs/reference.cfg --require-first-reference --apply
+  python3 /work/tests/dab_rehearsal/operate.py "$url" air
+  for unit in synwave-fm synwave-supervisor synwave-server; do
+    [ "$(systemctl is-active "$unit")" = active ] || die "$unit is not active"
+  done
+  [ "$(cat /var/lib/synwave-air/warning)" = off ] || die "the server does not write the order of a warning"
+  python3 /work/tools/manage_cm5.py supervisor off --apply
+  python3 /work/tools/manage_cm5.py onair off --apply
+  [ "$(systemctl is-active synwave-server)" = active ] || die "the server did not come back"
+fi
+
 step "the same command again keeps the multiplex"
 $command --lan --apply
 python3 /work/tools/update_cm5.py --check

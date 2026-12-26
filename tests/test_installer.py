@@ -8,6 +8,7 @@ import contextlib
 import hashlib
 import io
 import json
+import re
 import os
 import shutil
 import subprocess
@@ -165,6 +166,82 @@ class InstallerTest(unittest.TestCase):
         code, out = self.manage("stations", "on", "--root", str(self.root), "--apply")
         self.assertEqual(code, 0, out)
         self.assertIn("systemctl enable --now synwave-stations.service", out)
+
+    def test_the_programs_that_run_as_root_find_every_module_they_import(self):
+        self.assertEqual(self.run_installer("--apply")[0], 0)
+        control = self.root / "opt/synwave/control"
+        ours = {path.stem for path in (Path(__file__).resolve().parents[1] / "tools").glob("*.py")}
+        for program in control.glob("*.py"):
+            found = re.findall(r"^(?:import|from) (\w+)", program.read_text(encoding="utf-8"), flags=re.MULTILINE)
+            for name in ours.intersection(found):
+                self.assertTrue((control / f"{name}.py").is_file(), f"{program.name} imports {name}")
+
+    def test_the_files_of_the_broadcast_side_are_off_until_asked_for(self):
+        self.assertEqual(self.run_installer("--apply")[0], 0)
+        unit = self.root / "etc/systemd/system/synwave-fm.service"
+        drop_in = self.root / "etc/systemd/system/synwave-server.service.d/onair.conf"
+        self.assertFalse(unit.exists() or drop_in.exists())
+        code, out = self.manage("onair", "on", "--root", str(self.root))
+        self.assertEqual(code, 0, out)
+        self.assertIn("give --program", out)
+        self.assertFalse(drop_in.exists())
+        program = self.work / "synwave-fm"
+        program.write_bytes(b"program")
+        code, out = self.manage("onair", "on", "--root", str(self.root), "--program", str(program), "--apply")
+        self.assertEqual(code, 0, out)
+        self.assertIn("systemctl enable synwave-fm.service", out)
+        env = (self.root / "etc/synwave/onair.env").read_text(encoding="utf-8")
+        self.assertIn("SYNWAVE_EWS_FILE=/var/lib/synwave-air/warning\n", env)
+        self.assertIn("SYNWAVE_BROADCAST_STATUS_FILE=/var/lib/synwave-air/fm_status.json\n", env)
+        self.assertIn("EnvironmentFile=/etc/synwave/onair.env", drop_in.read_text(encoding="utf-8"))
+        settings = self.root / "etc/synwave/fm.conf"
+        text = settings.read_text(encoding="utf-8")
+        for line in ("mpx_measure = off", "uecp = off", "ews = off"):
+            self.assertIn(line + "\n", text)
+        # What the operator wrote there stays.
+        settings.write_text("ews = on\n", encoding="utf-8")
+        self.assertEqual(self.manage("onair", "on", "--root", str(self.root), "--apply")[0], 0)
+        self.assertEqual(settings.read_text(encoding="utf-8"), "ews = on\n")
+        code, out = self.manage("onair", "off", "--root", str(self.root), "--apply")
+        self.assertEqual(code, 0, out)
+        self.assertIn("systemctl disable --now synwave-fm.service", out)
+        self.assertFalse(drop_in.exists())
+        self.assertEqual(self.manage("onair", "off", "--root", str(self.root))[0], 1)
+
+    def test_the_supervisor_is_started_only_with_limits_and_never_takes_arming(self):
+        self.assertEqual(self.run_installer("--apply")[0], 0)
+        unit = self.root / "etc/systemd/system/synwave-supervisor.service"
+        self.assertFalse(unit.exists())
+        program, limits, reference = (self.work / name for name in ("sim", "limits.cfg", "reference.cfg"))
+        for path in (program, limits, reference):
+            path.write_bytes(path.name.encode())
+        base = ("supervisor", "on", "--root", str(self.root), "--apply")
+        code, out = self.manage(*base, "--limits", str(limits))
+        self.assertEqual(code, 1, out)
+        self.assertIn("--program", out)
+        code, out = self.manage(*base, "--program", str(program))
+        self.assertEqual(code, 1, out)
+        self.assertIn("--limits", out)
+        self.assertFalse(unit.exists())
+        code, out = self.manage(*base, "--program", str(program), "--limits", str(limits))
+        self.assertEqual(code, 0, out)
+        text = unit.read_text(encoding="utf-8")
+        self.assertNotIn("--socket-arm", text)
+        self.assertNotIn("--require-first-reference", text)
+        self.assertNotIn("--reference-limits", text)
+        self.assertIn("User=synwave-server\n", text)
+        env = (self.root / "etc/synwave/supervisor.env").read_text(encoding="utf-8")
+        self.assertIn("SYNWAVE_BACKEND=supervisor\n", env)
+        self.assertNotIn("ARM", env)
+        code, out = self.manage(*base, "--reference-limits", str(reference), "--require-first-reference")
+        self.assertEqual(code, 0, out)
+        text = unit.read_text(encoding="utf-8")
+        self.assertIn("--reference-limits /etc/synwave/supervisor/reference.cfg --require-first-reference'", text)
+        code, out = self.manage("uninstall", "--root", str(self.root), "--apply")
+        self.assertEqual(code, 0, out)
+        self.assertIn("systemctl disable --now synwave-supervisor.service", out)
+        self.assertFalse(unit.exists())
+        self.assertFalse((self.root / "etc/systemd/system/synwave-server.service.d/supervisor.conf").exists())
 
     def test_apply_installs_and_leaves_everything_off(self):
         code, out = self.run_installer("--apply")
@@ -536,6 +613,32 @@ class InstallerTest(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertEqual((self.target("server"), self.target("studio")), ("releases/server-1.0.0", "releases/studio-1.0.0"))
         self.assertEqual(self.installed()["server"]["previous"]["version"], "1.0.1")
+
+    def test_prune_removes_only_what_nothing_can_go_back_to(self):
+        root = str(self.root)
+        self.assertEqual(self.manage("prune", "--root", root)[0], 1)  # nothing installed
+        self.assertEqual(self.run_installer("--apply")[0], 0)
+        self.assertIn("no old release", self.manage("prune", "--root", root)[1])
+        for version in ("1.0.1", "1.0.2"):
+            self.upgrade_to(version)
+            self.assertEqual(self.run_installer("--apply")[0], 0)
+        releases = self.root / "opt/synwave/releases"
+        for name in ("server-0.9.0", "other-0.1.0", "server-notaversion", "studio-0.9.0"):
+            (releases / name).mkdir()
+            (releases / name / "file").write_text("x", encoding="utf-8")
+        (self.root / "opt/synwave/extra").symlink_to("releases/studio-0.9.0")
+        code, out = self.manage("prune", "--root", root)
+        self.assertEqual(code, 0, out)
+        for name in ("server-1.0.0", "studio-1.0.0", "server-0.9.0"):
+            self.assertIn(f"remove /opt/synwave/releases/{name}", out)
+        self.assertTrue((releases / "server-1.0.0").is_dir(), "a plan removes nothing")
+        code, out = self.manage("prune", "--apply", "--root", root)
+        self.assertEqual(code, 0, out)
+        left = sorted(p.name for p in releases.iterdir() if not p.name.startswith("os-"))
+        self.assertEqual(left, ["other-0.1.0", "server-1.0.1", "server-1.0.2", "server-notaversion", "studio-0.9.0",
+                                "studio-1.0.1", "studio-1.0.2"])
+        self.assertEqual(self.manage("rollback", "--apply", "--root", root)[0], 0)
+        self.assertEqual(self.target("server"), "releases/server-1.0.1")
 
     def test_uninstall_keeps_the_data_unless_purged_and_touches_nothing_else(self):
         root = str(self.root)

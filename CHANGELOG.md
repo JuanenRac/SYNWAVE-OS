@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- `manage_cm5.py onair on|off`: the server gets the order file of a warning and the status file of `synwave-fm` (SYNWAVE-BROADCAST) in a folder they share, with `synwave-fm` as a service. Off as installed.
+- `manage_cm5.py supervisor on|off`: the simulated supervisor of SYNWAVE-CONTROL as a service the server uses, with the limits of the unit, the reference limits and the strict reference option. Off as installed.
+- `manage_cm5.py prune` removes the old releases that nothing can go back to; it only lists them until `--apply`, and never runs by itself.
+- The diagnosis report says what is switched on or off on the machine and how the last Debian update from Studio ended, and lists the two units that apply them.
 - README files and architecture page (eight languages) brought up to date with what is merged.
 - Debian packages of the machine from Studio: `synwave-system-update` lists what would be upgraded and upgrades exactly that list (no package removed, never a new release of the distribution, never a restart of the machine). The server offers it only when an administrator switches it on.
 

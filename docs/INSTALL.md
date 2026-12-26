@@ -71,6 +71,8 @@ d=$(mktemp -d) && git clone -q --depth 1 https://github.com/JuanenRac/SYNWAVE-OS
 
 It only reads and prints: the machine (disk, memory, temperature, addresses), the installed versions, the services and who listens on their ports, the checks of `--check`, the state of the DAB+ stations (no stream address) and the last warnings of the services. No password, token or key is printed, and whatever looks like one in a journal line becomes `***`; read it once before you send it.
 
+The report also says what is switched on or off (fixed users, firewall, VPN, time sources, analyzer, update agent, discovery) and how the last order for Debian packages from Studio ended.
+
 ## DAB+ chain
 
 The same command then installs, each part from the latest release of its repository:
@@ -196,9 +198,37 @@ sudo systemctl restart synwave-server synwave-web
 
 The archive is not encrypted and holds keys: keep it as carefully as the machine.
 
+## Old releases
+
+Each upgrade keeps what it installed under `/opt/synwave/releases`. `sudo python3 SYNWAVE-OS/tools/manage_cm5.py prune` lists what nothing can go back to (of each part the version in use and the one before stay, and whatever a link points at), and `--apply` removes it. It is never done by itself.
+
 ## Services
 
 `synwave-server` and `synwave-web` tell systemd they are ready when they answer, not when the process exists (`Type=notify`), and are started again when they stop answering for 30 seconds. A service that fails five times in ten minutes stays stopped: look at `journalctl -u synwave-server`, then `sudo systemctl reset-failed` and start it. Their memory and CPU are limited (server 1 GB and 150 %, web 256 MB and 50 %).
+
+## Broadcast files and supervisor (off as installed)
+
+Two parts beside the server that an installation leaves off. Their programs are not in the packages: build them on the
+machine or on another arm64 one and give them with `--program`. Without `--apply` only the plan is printed.
+
+```sh
+# SYNWAVE-BROADCAST: cargo build --release
+sudo python3 tools/manage_cm5.py onair on --program target/release/synwave-fm --apply
+# SYNWAVE-CONTROL: cmake -S . -B build && cmake --build build --target synwave-supervisor-sim
+sudo python3 tools/manage_cm5.py supervisor on --program build/synwave-supervisor-sim --limits limits.cfg \
+    --reference-limits reference.cfg --require-first-reference --apply
+sudo python3 tools/manage_cm5.py supervisor off --apply
+sudo python3 tools/manage_cm5.py onair off --apply
+```
+
+`onair` gives the server `SYNWAVE_EWS_FILE` and `SYNWAVE_BROADCAST_STATUS_FILE`, in `/var/lib/synwave-air`, a folder
+shared with `synwave-fm`. `/etc/synwave/fm.conf` is written with every part off: a warning also needs `ews = on` there
+and `SYNWAVE_EWS=1` in `synwave.env`.
+
+`supervisor` starts the **simulated** supervisor and points the server at it. It runs without `--socket-arm`: stop and
+mute reach it, arm and activate from the server do not. The limits are those of the unit, none are assumed. The time
+without reference is counted only with `--reference-limits`; `--require-first-reference` is the strict option, off
+unless given each time the command is run. Both stay on after an upgrade.
 
 ## Optional system settings
 
