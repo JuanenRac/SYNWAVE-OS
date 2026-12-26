@@ -32,7 +32,7 @@ import system_cm5  # noqa: E402
 import system_update  # noqa: E402
 import update_cm5  # noqa: E402
 
-UNITS = ("synwave-server", "synwave-web", "synwave-analyzer", "synwave-stations", "synwave-fm", "synwave-supervisor", "synwave-update.path", "synwave-control.path",
+UNITS = ("synwave-server", "synwave-web", "synwave-analyzer", "synwave-stations", "synwave-fm", "synwave-broadcastd", "synwave-supervisor", "synwave-update.path", "synwave-control.path",
          "synwave-system-update.path", "synwave-os-apply",
          "nexuswave-server", "nexuswave-web", "nexuswave-chain")
 PORTS = {8470: "synwave server", 8471: "Studio HTTPS", 8472: "RF analyzer", 8480: "DAB+ stations", 9100: "EDI",

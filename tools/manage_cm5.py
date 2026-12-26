@@ -12,6 +12,7 @@
     sudo python3 tools/manage_cm5.py prune --apply                                           # old releases
     sudo python3 tools/manage_cm5.py analyzer off|on --apply                                 # the RF analyzer (simulation)
     sudo python3 tools/manage_cm5.py updates off|on --apply                                  # the update agent
+    sudo python3 tools/manage_cm5.py onair|broadcastd|supervisor off|on --apply              # BROADCAST and CONTROL
     sudo python3 tools/manage_cm5.py uninstall [--purge] --apply
 
 Without --apply, rollback, prune, analyzer, updates and uninstall only print what they would do. Uninstall removes the programs, the own Node.js
@@ -340,6 +341,9 @@ def main(arguments: list[str] | None = None) -> int:
     air = actions.add_parser("onair", help="switch the files shared with synwave-fm (SYNWAVE-BROADCAST) on or off")
     air.add_argument("state", choices=("off", "on"))
     air.add_argument("--program", help="the synwave-fm program to install")
+    edi = actions.add_parser("broadcastd", help="switch synwave-broadcastd (SYNWAVE-BROADCAST) on or off")
+    edi.add_argument("state", choices=("off", "on"))
+    edi.add_argument("--program", help="the synwave-broadcastd program to install")
     boss = actions.add_parser("supervisor", help="switch the simulated supervisor of SYNWAVE-CONTROL on or off")
     boss.add_argument("state", choices=("off", "on"))
     boss.add_argument("--program", help="the synwave-supervisor-sim program to install")
@@ -349,7 +353,7 @@ def main(arguments: list[str] | None = None) -> int:
                       help="no order to transmit until a reference was seen once")
     remove = actions.add_parser("uninstall", help="remove what the installer put on the machine")
     remove.add_argument("--purge", action="store_true", help="also remove settings, certificate, users and state")
-    for action in (back, old, remove, switch, agent, dab, air, boss):
+    for action in (back, old, remove, switch, agent, dab, air, edi, boss):
         action.add_argument("--apply", action="store_true", help="do it; without it only the plan is printed")
         action.add_argument("--root", default="/", help="work on this folder instead of the system and run no system command")
     o = parser.parse_args(arguments)
@@ -370,6 +374,8 @@ def main(arguments: list[str] | None = None) -> int:
             lines = stations(machine(o.root), o.state == "on", o.apply)
         elif o.action == "onair":
             lines = air_cm5.onair(machine(o.root), o.state == "on", o.apply, o.program)
+        elif o.action == "broadcastd":
+            lines = air_cm5.broadcastd(machine(o.root), o.state == "on", o.apply, o.program)
         elif o.action == "supervisor":
             lines = air_cm5.supervisor(machine(o.root), o.state == "on", o.apply, o.program, o.limits, o.reference_limits,
                                        o.require_first_reference)
@@ -380,7 +386,7 @@ def main(arguments: list[str] | None = None) -> int:
         return 1
     for line in lines:
         print(f"[synwave] {line}")
-    if o.action in ("rollback", "prune", "analyzer", "updates", "stations", "onair", "supervisor", "uninstall"):
+    if o.action in ("rollback", "prune", "analyzer", "updates", "stations", "onair", "broadcastd", "supervisor", "uninstall"):
         print("[synwave] done" if o.apply else "[synwave] plan only: nothing was changed (--apply does it)")
     return 0
 

@@ -20,6 +20,22 @@ cd "$sources/SYNWAVE-STUDIO"
 tar -czf "$out/synwave/synwave-studio-$(version synwave.project.json).tgz" dist LICENSE
 # The wheel of the analyzer where its sources were fetched (the rehearsal of the compute module).
 [ ! -d "$sources/SYNWAVE-RF-ANALYZER" ] || python3 -m pip wheel --quiet --no-deps --wheel-dir "$out/synwave" "$sources/SYNWAVE-RF-ANALYZER"
+# BROADCAST and CONTROL, built for this processor, with the content of their package builds.
+if [ -d "$sources/SYNWAVE-BROADCAST" ] && [ -d "$sources/SYNWAVE-CONTROL" ]; then
+  parts="$(mktemp -d)"
+  mkdir "$parts/broadcast" "$parts/control"
+  (cd "$sources/SYNWAVE-BROADCAST" && cargo build --release --locked)
+  cp "$sources/SYNWAVE-BROADCAST/target/release/synwave-fm" "$sources/SYNWAVE-BROADCAST/target/release/synwave-broadcastd" "$parts/broadcast/"
+  (cd "$sources/SYNWAVE-CONTROL" && cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --target synwave-supervisor-sim -j 4)
+  cp "$sources/SYNWAVE-CONTROL/build/synwave-supervisor-sim" "$parts/control/"
+  cp "$sources/SYNWAVE-CONTROL/tests/transmitter_limits_example.cfg" "$parts/control/limits.example.cfg"
+  for part in broadcast control; do
+    number="$(version "$sources/SYNWAVE-${part^^}/synwave.project.json")"
+    echo "$number" > "$parts/$part/VERSION"
+    (cd "$parts/$part" && tar -czf "$out/synwave/synwave-$part-$number.tgz" -- *)
+  done
+  rm -rf "$parts"
+fi
 cp "$sources/SYNWAVE-SERVER/tools/sign_package.mjs" "$sources/SYNWAVE-INFRA/scripts/backup_machine.py" "$out/synwave/"
 [ -z "$only" ] || exit 0
 cd "$sources/NEXUSWAVE-SERVER"

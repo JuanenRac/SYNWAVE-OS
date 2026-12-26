@@ -60,6 +60,7 @@ The same command with other options:
 
 ```bash
 sudo python3 "$d/tools/update_cm5.py" --rollback --apply   # back to the version before
+sudo python3 "$d/tools/update_cm5.py" --lan --apply --no-broadcast --no-control   # without those two
 python3 "$d/tools/update_cm5.py" --check                   # only check, changes nothing
 ```
 
@@ -86,6 +87,32 @@ The same command then installs, each part from the latest release of its reposit
 Which encoder the stations use is decided by SYNWAVE-MUX (`docs/STATIONS.md`): releases that bring the encoder of SYNWAVE use it as shipped, with ODR-AudioEnc and ODR-PadEnc (ODR-AudioEnc is in Debian `non-free`) installed as the fallback; `--no-odr` leaves ODR out. Older releases encode with ODR-AudioEnc.
 
 The stations service comes with ten example stations for laboratory tests only (see `docs/STATIONS.md` of SYNWAVE-MUX). There is no radio output. A part that cannot be installed is said and the command ends with an error; the rest stays. `--no-dab` leaves the three out. `--rollback` does not change them.
+
+## BROADCAST and CONTROL
+
+The same command then installs the programs of these two, each from the signed ARM64 package of its latest release
+(`synwave-broadcast-X.Y.Z.tgz`, `synwave-control-X.Y.Z.tgz`, with `.sha256` and `.sig`). A release without that package is
+left out and said, and its services stay off.
+
+| Part | Services, enabled and started the first time | What they can do |
+|---|---|---|
+| SYNWAVE-BROADCAST | `synwave-fm` | FM figures and RDS data on a simulated signal; `/etc/synwave/fm.conf` has every part off |
+| SYNWAVE-BROADCAST | `synwave-broadcastd` | supervises and switches two EDI sources. As written it listens on this computer only (`127.0.0.1:9301` TCP, `127.0.0.1:9302` UDP) and has no output; until something sends to it, it reports both sources as not healthy |
+| SYNWAVE-CONTROL | `synwave-supervisor` | the **simulated** supervisor; the server takes the state of the transmitter and the mute from it |
+
+None has a radio output or moves hardware, and arming and activating from the server stay refused by the supervisor.
+The simulated supervisor needs limits: with none of the unit in `/etc/synwave/supervisor/limits.cfg`, it uses the
+invented example of its package (`limits.example.cfg`), and the diagnosis report says so. To give your own, switch it on
+again with `--limits` (see below).
+
+- Each part that does not stay up, or after which the server does not answer, is put back as it was; the other one and
+  the rest of SYNWAVE stay installed, and the command ends with an error.
+- A later run updates the programs and keeps what you switched off (`manage_cm5.py onair|broadcastd|supervisor off`) off.
+  An older version than the installed one is refused.
+- `update_cm5.py --rollback --apply` also takes these two back to their version before, when there is one.
+- `--no-broadcast` and `--no-control` leave them out of a run; what is installed is not touched.
+
+Rehearsed in a container on an arm64 runner with programs built from their sources, **not on a real machine**.
 
 ## RF analyzer (simulation)
 
@@ -206,10 +233,12 @@ Each upgrade keeps what it installed under `/opt/synwave/releases`. `sudo python
 
 `synwave-server` and `synwave-web` tell systemd they are ready when they answer, not when the process exists (`Type=notify`), and are started again when they stop answering for 30 seconds. A service that fails five times in ten minutes stays stopped: look at `journalctl -u synwave-server`, then `sudo systemctl reset-failed` and start it. Their memory and CPU are limited (server 1 GB and 150 %, web 256 MB and 50 %).
 
-## Broadcast files and supervisor (off as installed)
+## Broadcast files and supervisor
 
-Two parts beside the server that an installation leaves off. Their programs are not in the packages: build them on the
-machine or on another arm64 one and give them with `--program`. Without `--apply` only the plan is printed.
+The parts of SYNWAVE-BROADCAST and SYNWAVE-CONTROL beside the server. `install_cm5.py` alone leaves them off; the one
+command installs them from their packages and switches them on (see above). They can also be switched by hand, with
+programs built on the machine or on another arm64 one and given with `--program`. Without `--apply` only the plan is
+printed.
 
 ```sh
 # SYNWAVE-BROADCAST: cargo build --release
@@ -217,7 +246,9 @@ sudo python3 tools/manage_cm5.py onair on --program target/release/synwave-fm --
 # SYNWAVE-CONTROL: cmake -S . -B build && cmake --build build --target synwave-supervisor-sim
 sudo python3 tools/manage_cm5.py supervisor on --program build/synwave-supervisor-sim --limits limits.cfg \
     --reference-limits reference.cfg --require-first-reference --apply
+sudo python3 tools/manage_cm5.py broadcastd on --program target/release/synwave-broadcastd --apply
 sudo python3 tools/manage_cm5.py supervisor off --apply
+sudo python3 tools/manage_cm5.py broadcastd off --apply
 sudo python3 tools/manage_cm5.py onair off --apply
 ```
 
