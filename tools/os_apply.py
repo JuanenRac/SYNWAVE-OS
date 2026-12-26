@@ -63,6 +63,10 @@ def apply(root: str = "/") -> list[str]:
         for place, data, mode in wanted:
             installer.write(installer.at(place), data, mode)
         restart()
+        # A watcher this release brings for the first time starts being watched.
+        for place, _, _ in wanted:
+            if place.endswith(".path") and before[place][0] is None:
+                installer.command(["systemctl", "enable", "--now", place.rsplit("/", 1)[1]])
         if "synwave-server.service" in running and not server_answers(installer):
             raise Refused("the server does not answer with the new files")
         if "synwave-web.service" in running and not installer.web_healthy():

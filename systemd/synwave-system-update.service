@@ -1,0 +1,20 @@
+# =============================================================================
+# SYNWAVE - systemd/synwave-system-update.service
+# Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+# GPL-3.0-or-later - see LICENSE
+# =============================================================================
+# One run of apt asked by an administrator from Studio: list what Debian would
+# upgrade, or upgrade exactly that list. Never enabled; started by the .path unit.
+[Unit]
+Description=SYNWAVE system packages
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/synwave/control/system_update.py
+StateDirectory=synwave-control
+StateDirectoryMode=0755
+Environment=PYTHONDONTWRITEBYTECODE=1
+TimeoutStartSec=3600
+ProtectHome=yes
+PrivateTmp=yes
