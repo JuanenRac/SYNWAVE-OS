@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.0.8] - Install and start the FM engine, broadcast and supervisor services
+
 - `update_cm5.py` also installs SYNWAVE-BROADCAST and SYNWAVE-CONTROL, from the signed ARM64 package of their latest releases (checksum and signature verified), and enables and starts `synwave-fm`, `synwave-broadcastd` and the simulated `synwave-supervisor` the first time. None has a radio output or moves hardware. A release without a signed package is left out and said. A part that does not stay up is put back as it was; `--rollback` takes them back too, and `--no-broadcast` and `--no-control` leave them out. What was switched off stays off. Rehearsed in a container on arm64, not on a real machine.
 - `manage_cm5.py broadcastd on|off`: `synwave-broadcastd` as a service, with inputs on this computer only and no output, and its figures read by the server.
 - The simulated supervisor installed by the one command uses the invented example limits of its package while there are none of the unit; the diagnosis report says so.
