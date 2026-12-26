@@ -420,6 +420,8 @@ for _ in $(seq 1 30); do [ -s /var/lib/synwave-air/broadcast_status.json ] && br
 radio_active
 all_active
 check_sessions
+# The settings of these parts are kept from here on too.
+kept > /root/kept
 
 step "journal"
 journalctl -u synwave-server -u synwave-web -u nexuswave-server -u nexuswave-web -u nexuswave-maintenance --no-pager | tail -n 40
