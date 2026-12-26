@@ -45,7 +45,7 @@ GPL-3.0-or-later - see LICENSE
 | Stack | Linux, systemd, Python |
 | Target | Compute module |
 | License | GPL-3.0-or-later |
-| Tests | 98 (`unittest`) |
+| Tests | 106 (`unittest`) |
 
 ## 📡 What it is
 
@@ -63,7 +63,7 @@ It installs the services of the other repositories. The base distribution is Deb
 
 ### Update agent
 
-The units and the settings of the update agent of SYNWAVE-SERVER (`systemd/synwave-update.service` and `.path`, `config/update-agent.env`), and what the server needs for it (`systemd/synwave-server.service.d/update.conf`, `config/update.env`), off by default. To use them: copy `dist/update-agent.mjs` of the server package to `/opt/synwave/update-agent/`, the two update settings files to `/etc/synwave/`, the units and the drop-in folder to `/etc/systemd/system/`, enable the agent service and path, then set the public key in both files and the switches. Not tried on a real machine.
+The installer (`tools/install_cm5.py`) puts the update agent of SYNWAVE-SERVER (`systemd/synwave-update.service`, `.path`, `config/update-agent.env`) in place, ready to install signed releases. The server takes none until an administrator switches updating on in Studio (upload or GitHub); `manage_cm5.py updates off` keeps the agent from installing, also through upgrades, and `updates on` undoes it. Not tried on a real machine.
 
 ### Installing on a compute module
 
@@ -92,6 +92,8 @@ A service unit for the server with its configuration, the units of the update ag
 It also carries a Linux driver for the signal FPGA over PCIe (`tools/kernel/`, with no call that arms or unmutes) and a tool that loads a signed FPGA image and only prints a plan unless `--apply` is given (`tools/fpga_load.py`). The driver is tried only against a simulated (emulated) FPGA in a virtual machine and compiled for arm64; the register values in the repository are invented examples. Nothing has been tried on a compute module or on an FPGA.
 
 A read-only diagnosis report, with no password or key in it, can be made on the machine (`tools/diagnose_cm5.py`).
+
+The update agent is installed ready, and updating itself stays off until an administrator switches it on in Studio; `manage_cm5.py updates off|on` blocks or allows it on the machine. An administrator can also restart the server from Studio (on in an installed machine, can be switched off) and switch the RF analyzer service on or off (a new installation leaves it off).
 
 ## 📊 Project status
 

@@ -45,7 +45,7 @@ GPL-3.0-or-later - see LICENSE
 | 技术栈 | Linux, systemd, Python |
 | 目标环境 | 计算模块 |
 | 许可证 | GPL-3.0-or-later |
-| 测试 | 98 (`unittest`) |
+| 测试 | 106 (`unittest`) |
 
 ## 📡 项目简介
 
@@ -63,7 +63,7 @@ SYNWAVE 是一个数字 FM（87-108 MHz）与 DAB（174-230 MHz）发射机/激�
 
 ### 更新代理
 
-SYNWAVE-SERVER 更新代理的单元和设置（`systemd/synwave-update.service` 和 `.path`、`config/update-agent.env`），以及服务器为此所需的内容（`systemd/synwave-server.service.d/update.conf`、`config/update.env`），默认关闭。使用方法：将服务器软件包中的 `dist/update-agent.mjs` 复制到 `/opt/synwave/update-agent/`，两个更新设置文件复制到 `/etc/synwave/`，单元和 drop-in 文件夹复制到 `/etc/systemd/system/`，启用代理的服务和 path，然后在两个文件中设置公钥和开关。尚未在真实机器上试过。
+安装程序（`tools/install_cm5.py`）会部署 SYNWAVE-SERVER 的更新代理 (`systemd/synwave-update.service`, `.path`, `config/update-agent.env`)，使其可安装带签名的发布版本。在管理员于 Studio 中开启更新（上传或 GitHub）之前，服务器不接受任何更新；`manage_cm5.py updates off` 可阻止代理安装（升级后仍然有效），`updates on` 可撤销。尚未在真实机器上试验。
 
 ### 在计算模块上安装
 
@@ -92,6 +92,8 @@ sudo python3 tools/install_cm5.py --packages <folder> --public-host <name> --pub
 另外还包含一个通过 PCIe 访问信号 FPGA 的 Linux 驱动（`tools/kernel/`，没有任何用于预备发射或解除静音的调用），以及一个加载已签名 FPGA 映像的工具（`tools/fpga_load.py`，未给出 `--apply` 时只打印计划）。驱动仅在虚拟机中针对模拟（仿真）的 FPGA 试过，并为 arm64 编译；仓库中的寄存器值是虚构的示例。未在计算模块或 FPGA 上试过任何内容。
 
 可在机器上生成只读诊断报告，其中不含密码或密钥（`tools/diagnose_cm5.py`）。
+
+更新代理安装后即处于就绪状态，更新本身保持关闭，直到管理员在 Studio 中开启；`manage_cm5.py updates off|on` 可在机器上禁止或允许更新。管理员还可以从 Studio 重启服务器（在已安装的机器上默认开启，可关闭），并开启或关闭射频分析仪服务（新安装时保持关闭）。
 
 ## 📊 项目状态
 

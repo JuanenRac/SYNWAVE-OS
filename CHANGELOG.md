@@ -4,6 +4,7 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- README files and architecture page (eight languages) brought up to date with what is merged.
 - Debian packages of the machine from Studio: `synwave-system-update` lists what would be upgraded and upgrades exactly that list (no package removed, never a new release of the distribution, never a restart of the machine). The server offers it only when an administrator switches it on.
 
 - Package build (started by hand) of SYNWAVE-OS, so that its files can be signed, published and installed from Studio.

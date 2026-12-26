@@ -45,7 +45,7 @@ GPL-3.0-or-later - see LICENSE
 | Tecnología | Linux, systemd, Python |
 | Destino | Módulo de cómputo |
 | Licencia | GPL-3.0-or-later |
-| Pruebas | 98 (`unittest`) |
+| Pruebas | 106 (`unittest`) |
 
 ## 📡 Qué es
 
@@ -63,7 +63,7 @@ Instala los servicios de los demás repositorios. La distribución base es Debia
 
 ### Agente de actualización
 
-Las unidades y los ajustes del agente de actualización de SYNWAVE-SERVER (`systemd/synwave-update.service` y `.path`, `config/update-agent.env`), y lo que el servidor necesita para él (`systemd/synwave-server.service.d/update.conf`, `config/update.env`), todo apagado por defecto. Para usarlos: copia `dist/update-agent.mjs` del paquete del servidor a `/opt/synwave/update-agent/`, los dos ficheros de ajustes de actualización a `/etc/synwave/`, las unidades y la carpeta drop-in a `/etc/systemd/system/`, activa el servicio y el path del agente y después pon la clave pública en los dos ficheros y los interruptores. No se ha probado en una máquina real.
+El instalador (`tools/install_cm5.py`) deja puesto el agente de actualización de SYNWAVE-SERVER (`systemd/synwave-update.service`, `.path`, `config/update-agent.env`), preparado para instalar versiones firmadas. El servidor no acepta ninguna hasta que un administrador enciende la actualización en Studio (subida o GitHub); `manage_cm5.py updates off` impide que el agente instale, también tras las actualizaciones, y `updates on` lo deshace. No se ha probado en una máquina real.
 
 ### Instalación en un módulo de cómputo
 
@@ -92,6 +92,8 @@ Una unidad de servicio para el servidor con su configuración, las unidades del 
 Incluye además un controlador de Linux para la FPGA de señal por PCIe (`tools/kernel/`, sin ninguna llamada que arme o quite el silencio) y una herramienta que carga una imagen firmada de la FPGA y solo imprime un plan si no se da `--apply` (`tools/fpga_load.py`). El controlador se prueba solo contra una FPGA simulada (emulada) en una máquina virtual y se compila para arm64; los valores de registros del repositorio son ejemplos inventados. Nada se ha probado en un módulo de cómputo ni en una FPGA.
 
 En la máquina se puede sacar un informe de diagnóstico de solo lectura, sin contraseñas ni claves (`tools/diagnose_cm5.py`).
+
+El agente de actualización queda instalado y preparado, y la actualización sigue apagada hasta que un administrador la enciende en Studio; `manage_cm5.py updates off|on` la impide o la permite en la máquina. Un administrador puede además reiniciar el servidor desde Studio (encendido en una máquina instalada, se puede apagar) y encender o apagar el servicio del analizador de RF (una instalación nueva lo deja apagado).
 
 ## 📊 Estado del proyecto
 

@@ -45,7 +45,7 @@ GPL-3.0-or-later - see LICENSE
 | 技術構成 | Linux, systemd, Python |
 | 対象 | 演算モジュール |
 | ライセンス | GPL-3.0-or-later |
-| テスト | 98 (`unittest`) |
+| テスト | 106 (`unittest`) |
 
 ## 📡 これは何か
 
@@ -63,7 +63,7 @@ SYNWAVE は、外部増幅器向けの小信号 RF 出力を持つデジタル F
 
 ### 更新エージェント
 
-SYNWAVE-SERVER の更新エージェントのユニットと設定（`systemd/synwave-update.service` と `.path`、`config/update-agent.env`）、およびサーバー側に必要なもの（`systemd/synwave-server.service.d/update.conf`、`config/update.env`）があり、既定では無効です。使い方：サーバーパッケージの `dist/update-agent.mjs` を `/opt/synwave/update-agent/` に、2 つの更新設定ファイルを `/etc/synwave/` に、ユニットと drop-in フォルダーを `/etc/systemd/system/` にコピーし、エージェントのサービスと path を有効にしてから、両方のファイルに公開鍵とスイッチを設定します。実機では試していません。
+インストーラー（`tools/install_cm5.py`）は SYNWAVE-SERVER の更新エージェント (`systemd/synwave-update.service`, `.path`, `config/update-agent.env`) を配置し、署名付きリリースをインストールできる状態にします。管理者が Studio で更新（アップロードまたは GitHub）を有効にするまで、サーバーは何も受け付けません。`manage_cm5.py updates off` はアップグレード後もエージェントのインストールを禁止し、`updates on` で元に戻します。実機では試していません。
 
 ### 演算モジュールへのインストール
 
@@ -92,6 +92,8 @@ sudo python3 tools/install_cm5.py --packages <folder> --public-host <name> --pub
 ほかに、PCIe 経由の信号用 FPGA の Linux ドライバー（`tools/kernel/`。送信準備やミュート解除を行う呼び出しはありません）と、署名付き FPGA イメージを読み込むツール（`tools/fpga_load.py`。`--apply` がなければ計画を表示するだけです）があります。ドライバーは仮想マシン内の模擬（エミュレート）FPGA に対してのみ試し、arm64 向けにコンパイルしています。リポジトリのレジスタ値は架空の例です。演算モジュールでも FPGA でも試していません。
 
 実機上では、パスワードや鍵を含まない読み取り専用の診断レポートを作成できます（`tools/diagnose_cm5.py`）。
+
+更新エージェントは準備済みの状態でインストールされ、更新そのものは管理者が Studio で有効にするまでオフです。`manage_cm5.py updates off|on` で機器上での実行を禁止または許可できます。管理者は Studio からサーバーを再起動でき（インストール済みの機器ではオン、オフにできます）、RF アナライザーのサービスをオン・オフできます（新規インストールではオフです）。
 
 ## 📊 プロジェクトの状況
 
