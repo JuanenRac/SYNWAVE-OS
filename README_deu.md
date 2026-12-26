@@ -45,7 +45,7 @@ GPL-3.0-or-later - see LICENSE
 | Technik | Linux, systemd, Python |
 | Ziel | Rechenmodul |
 | Lizenz | GPL-3.0-or-later |
-| Tests | 98 (`unittest`) |
+| Tests | 106 (`unittest`) |
 
 ## 📡 Worum es geht
 
@@ -63,7 +63,7 @@ Es installiert die Dienste der anderen Repositorys. Die Basisdistribution ist De
 
 ### Update-Agent
 
-Die Units und Einstellungen des Update-Agenten von SYNWAVE-SERVER (`systemd/synwave-update.service` und `.path`, `config/update-agent.env`) und was der Server dafür braucht (`systemd/synwave-server.service.d/update.conf`, `config/update.env`), standardmäßig aus. Verwendung: `dist/update-agent.mjs` aus dem Serverpaket nach `/opt/synwave/update-agent/` kopieren, die beiden Update-Einstellungsdateien nach `/etc/synwave/`, die Units und den Drop-in-Ordner nach `/etc/systemd/system/`, Dienst und Path des Agenten aktivieren, dann den öffentlichen Schlüssel in beiden Dateien und die Schalter setzen. Nicht auf einer echten Maschine erprobt.
+Das Installationsprogramm (`tools/install_cm5.py`) richtet den Update-Agenten von SYNWAVE-SERVER (`systemd/synwave-update.service`, `.path`, `config/update-agent.env`) ein, bereit für signierte Versionen. Der Server nimmt keine an, bis ein Administrator das Aktualisieren in Studio einschaltet (Hochladen oder GitHub); `manage_cm5.py updates off` verhindert, dass der Agent installiert, auch über Upgrades hinweg, und `updates on` hebt das auf. Auf keiner echten Maschine erprobt.
 
 ### Installation auf einem Rechenmodul
 
@@ -92,6 +92,8 @@ Eine Service-Unit für den Server samt Konfiguration, die Units des Update-Agent
 Hinzu kommen ein Linux-Treiber für das Signal-FPGA über PCIe (`tools/kernel/`, ohne einen Aufruf, der scharfschaltet oder die Stummschaltung aufhebt) und ein Werkzeug, das ein signiertes FPGA-Image lädt und ohne `--apply` nur einen Plan ausgibt (`tools/fpga_load.py`). Der Treiber wird nur gegen ein simuliertes (emuliertes) FPGA in einer virtuellen Maschine erprobt und für arm64 übersetzt; die Registerwerte im Repository sind erfundene Beispiele. Auf einem Rechenmodul oder einem FPGA wurde nichts erprobt.
 
 Auf der Maschine lässt sich ein Diagnosebericht ohne Passwörter und Schlüssel erstellen, der nur liest (`tools/diagnose_cm5.py`).
+
+Der Update-Agent wird betriebsbereit installiert, das Aktualisieren selbst bleibt aus, bis ein Administrator es in Studio einschaltet; `manage_cm5.py updates off|on` sperrt oder erlaubt es auf der Maschine. Ein Administrator kann außerdem den Server aus Studio neu starten (auf einer installierten Maschine an, abschaltbar) und den Dienst des HF-Analysators ein- oder ausschalten (eine neue Installation lässt ihn aus).
 
 ## 📊 Projektstatus
 

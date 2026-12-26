@@ -45,7 +45,7 @@ GPL-3.0-or-later - see LICENSE
 | Tecnologie | Linux, systemd, Python |
 | Destinazione | Modulo di calcolo |
 | Licenza | GPL-3.0-or-later |
-| Test | 98 (`unittest`) |
+| Test | 106 (`unittest`) |
 
 ## 📡 Che cos'è
 
@@ -63,7 +63,7 @@ Installa i servizi degli altri repository. La distribuzione di base è Debian.
 
 ### Agente di aggiornamento
 
-Le unità e le impostazioni dell'agente di aggiornamento di SYNWAVE-SERVER (`systemd/synwave-update.service` e `.path`, `config/update-agent.env`), e ciò che serve al server (`systemd/synwave-server.service.d/update.conf`, `config/update.env`), disattivate per impostazione predefinita. Per usarle: copia `dist/update-agent.mjs` del pacchetto del server in `/opt/synwave/update-agent/`, i due file di impostazioni in `/etc/synwave/`, le unità e la cartella drop-in in `/etc/systemd/system/`, abilita il servizio e il path dell'agente, poi imposta la chiave pubblica in entrambi i file e gli interruttori. Non provato su una macchina reale.
+Il programma di installazione (`tools/install_cm5.py`) mette in posto l'agente di aggiornamento di SYNWAVE-SERVER (`systemd/synwave-update.service`, `.path`, `config/update-agent.env`), pronto a installare versioni firmate. Il server non ne accetta finché un amministratore non accende l'aggiornamento in Studio (caricamento o GitHub); `manage_cm5.py updates off` impedisce all'agente di installare, anche dopo gli aggiornamenti, e `updates on` lo annulla. Non provato su una macchina reale.
 
 ### Installazione su un modulo di calcolo
 
@@ -92,6 +92,8 @@ Un'unità di servizio per il server con la sua configurazione, le unità dell'ag
 Contiene anche un driver Linux per l'FPGA di segnale via PCIe (`tools/kernel/`, senza alcuna chiamata che armi o tolga il silenziamento) e uno strumento che carica un'immagine FPGA firmata e senza `--apply` stampa soltanto un piano (`tools/fpga_load.py`). Il driver è provato solo contro un'FPGA simulata (emulata) in una macchina virtuale e compilato per arm64; i valori dei registri nel repository sono esempi inventati. Nulla è stato provato su un modulo di calcolo o su un'FPGA.
 
 Sulla macchina si può produrre un rapporto di diagnosi in sola lettura, senza password né chiavi (`tools/diagnose_cm5.py`).
+
+L'agente di aggiornamento viene installato pronto, e l'aggiornamento resta spento finché un amministratore non lo accende in Studio; `manage_cm5.py updates off|on` lo blocca o lo consente sulla macchina. Un amministratore può inoltre riavviare il server da Studio (attivo su una macchina installata, disattivabile) e accendere o spegnere il servizio dell'analizzatore RF (una nuova installazione lo lascia spento).
 
 ## 📊 Stato del progetto
 

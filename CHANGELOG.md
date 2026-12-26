@@ -4,6 +4,7 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- README files and architecture page (eight languages) brought up to date with what is merged.
 - An administrator can restart the server from Studio in an installed machine (`SYNWAVE_RESTART_ENABLED=1` in the unit; `0` in `synwave.env` switches it off), and the unit allows ten starts in ten minutes.
 - The update agent is installed ready (`synwave-update.path` enabled), so that updating can be switched on from Studio; the ways of updating stay off until then. New: `manage_cm5.py updates off|on`, kept through upgrades.
 - The RF analyzer can be switched on and off from the server: `synwave-control.path` and `synwave-control.service` do the request. A new installation still leaves it off and disabled, and an upgrade keeps what was chosen.
