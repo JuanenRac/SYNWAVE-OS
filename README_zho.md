@@ -95,6 +95,8 @@ sudo python3 tools/install_cm5.py --packages <folder> --public-host <name> --pub
 
 更新代理安装后即处于就绪状态，更新本身保持关闭，直到管理员在 Studio 中开启；`manage_cm5.py updates off|on` 可在机器上禁止或允许更新。管理员还可以从 Studio 重启服务器（在已安装的机器上默认开启，可关闭），并开启或关闭射频分析仪服务（新安装时保持关闭）。
 
+更新计算模块的命令从最新发布版本的签名软件包中取得安装程序，并在运行前进行校验。
+
 ## 📊 项目状态
 
 | 项目 | 状态 |

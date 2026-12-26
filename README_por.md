@@ -95,6 +95,8 @@ Na máquina pode gerar-se um relatório de diagnóstico só de leitura, sem pala
 
 O agente de atualização fica instalado e pronto, e a atualização em si continua desligada até um administrador a ligar no Studio; `manage_cm5.py updates off|on` impede-a ou permite-a na máquina. Um administrador pode ainda reiniciar o servidor a partir do Studio (ligado numa máquina instalada, pode ser desligado) e ligar ou desligar o serviço do analisador de RF (uma instalação nova deixa-o desligado).
 
+O comando que atualiza um módulo de computação obtém o instalador do pacote assinado da última versão publicada e verifica-o antes de o executar.
+
 ## 📊 Estado do projeto
 
 | Item | Estado |

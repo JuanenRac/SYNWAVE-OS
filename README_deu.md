@@ -95,6 +95,8 @@ Auf der Maschine lässt sich ein Diagnosebericht ohne Passwörter und Schlüssel
 
 Der Update-Agent wird betriebsbereit installiert, das Aktualisieren selbst bleibt aus, bis ein Administrator es in Studio einschaltet; `manage_cm5.py updates off|on` sperrt oder erlaubt es auf der Maschine. Ein Administrator kann außerdem den Server aus Studio neu starten (auf einer installierten Maschine an, abschaltbar) und den Dienst des HF-Analysators ein- oder ausschalten (eine neue Installation lässt ihn aus).
 
+Der Befehl, der ein Rechenmodul aktualisiert, nimmt das Installationsprogramm aus dem signierten Paket der neuesten Version und prüft es, bevor er es ausführt.
+
 ## 📊 Projektstatus
 
 | Punkt | Stand |

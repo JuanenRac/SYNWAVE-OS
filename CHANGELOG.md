@@ -7,6 +7,7 @@ All notable changes to this project are documented here.
 - `update_cm5.py` takes the installer from the signed package of the latest SYNWAVE-OS release and verifies it before running it. A release without a signed package is refused; the new option `--unsigned-installer` (off by default) takes its source instead.
 - Putting back the copy of the state of the server never writes through a link found in the data folder.
 - `system_cm5.py users on|off` leaves links in the history alone when it changes owners.
+- README files and architecture page (eight languages) brought up to date with what is merged.
 
 ## [0.0.8] - Install and start the FM engine, broadcast and supervisor services
 

@@ -95,6 +95,8 @@ A read-only diagnosis report, with no password or key in it, can be made on the 
 
 The update agent is installed ready, and updating itself stays off until an administrator switches it on in Studio; `manage_cm5.py updates off|on` blocks or allows it on the machine. An administrator can also restart the server from Studio (on in an installed machine, can be switched off) and switch the RF analyzer service on or off (a new installation leaves it off).
 
+The command that updates a compute module takes the installer from the signed package of the latest release and verifies it before running it.
+
 ## 📊 Project status
 
 | Item | State |
