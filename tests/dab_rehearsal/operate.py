@@ -5,7 +5,7 @@
 # GPL-3.0-or-later - see LICENSE
 # =============================================================================
 """What an engineer does from Studio or the screen, through the same HTTPS routes: make and change a DAB+ multiplex,
-read the meters, listen, and look at the analyzer. "operate.py <https address> make|check"."""
+read the meters, listen, and look at the analyzer. "operate.py <https address> make|check|air"."""
 import json
 import secrets
 import ssl
@@ -74,7 +74,16 @@ def measured(token: str, ident: int) -> None:
 
 
 token = sign_in()
-if STEP == "make":
+if STEP == "air":
+    for _ in range(30):
+        figures = call("/api/broadcast", token=token)
+        link = call("/api/v1/telemetry", token=token).get("supervisor", {})
+        if figures["link"] == "ok" and link.get("origin") == "SIMULATED":
+            break
+        time.sleep(1)
+    need(figures["link"] == "ok" and figures["origin"] != "HARDWARE", f"the server reads the figures of synwave-fm: {figures['link']}")
+    need(link.get("origin") == "SIMULATED", "the server reads the state of the simulated supervisor")
+elif STEP == "make":
     before = report(token)
     need(before["on_air_rf"] is False, "no radio output")
     need(len(before["stations"]) > 0, f"{len(before['stations'])} example stations at the first start")

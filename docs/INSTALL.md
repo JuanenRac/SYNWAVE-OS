@@ -206,6 +206,30 @@ Each upgrade keeps what it installed under `/opt/synwave/releases`. `sudo python
 
 `synwave-server` and `synwave-web` tell systemd they are ready when they answer, not when the process exists (`Type=notify`), and are started again when they stop answering for 30 seconds. A service that fails five times in ten minutes stays stopped: look at `journalctl -u synwave-server`, then `sudo systemctl reset-failed` and start it. Their memory and CPU are limited (server 1 GB and 150 %, web 256 MB and 50 %).
 
+## Broadcast files and supervisor (off as installed)
+
+Two parts beside the server that an installation leaves off. Their programs are not in the packages: build them on the
+machine or on another arm64 one and give them with `--program`. Without `--apply` only the plan is printed.
+
+```sh
+# SYNWAVE-BROADCAST: cargo build --release
+sudo python3 tools/manage_cm5.py onair on --program target/release/synwave-fm --apply
+# SYNWAVE-CONTROL: cmake -S . -B build && cmake --build build --target synwave-supervisor-sim
+sudo python3 tools/manage_cm5.py supervisor on --program build/synwave-supervisor-sim --limits limits.cfg \
+    --reference-limits reference.cfg --require-first-reference --apply
+sudo python3 tools/manage_cm5.py supervisor off --apply
+sudo python3 tools/manage_cm5.py onair off --apply
+```
+
+`onair` gives the server `SYNWAVE_EWS_FILE` and `SYNWAVE_BROADCAST_STATUS_FILE`, in `/var/lib/synwave-air`, a folder
+shared with `synwave-fm`. `/etc/synwave/fm.conf` is written with every part off: a warning also needs `ews = on` there
+and `SYNWAVE_EWS=1` in `synwave.env`.
+
+`supervisor` starts the **simulated** supervisor and points the server at it. It runs without `--socket-arm`: stop and
+mute reach it, arm and activate from the server do not. The limits are those of the unit, none are assumed. The time
+without reference is counted only with `--reference-limits`; `--require-first-reference` is the strict option, off
+unless given each time the command is run. Both stay on after an upgrade.
+
 ## Optional system settings
 
 The installer never applies these. `tools/system_cm5.py` prints what each command would do; it changes something only with `--apply`, and each one has a way back. `python3 SYNWAVE-OS/tools/system_cm5.py status` shows what is on. They were rehearsed in containers on an arm64 runner, **not on a real machine**: keep a way to reach the machine (screen and keyboard) the first time.

@@ -59,6 +59,21 @@ jobs:
               echo "$name $(git -C "$RUNNER_TEMP/main/sources/$name" rev-parse --short HEAD)"
             done
             bash tests/cm5_rehearsal/build_packages.sh "$RUNNER_TEMP/main/sources" "$RUNNER_TEMP/main/packages" synwave
+            # The two programs an operator builds for manage_cm5.py onair and supervisor, with invented test limits.
+            programs="$RUNNER_TEMP/main/programs"
+            mkdir -p "$programs"
+            for name in SYNWAVE-BROADCAST SYNWAVE-CONTROL; do
+              git clone --quiet --depth 1 "https://github.com/$GITHUB_REPOSITORY_OWNER/$name" "$RUNNER_TEMP/main/sources/$name"
+              echo "$name $(git -C "$RUNNER_TEMP/main/sources/$name" rev-parse --short HEAD)"
+            done
+            cargo build --release --quiet --manifest-path "$RUNNER_TEMP/main/sources/SYNWAVE-BROADCAST/Cargo.toml"
+            cp "$RUNNER_TEMP/main/sources/SYNWAVE-BROADCAST/target/release/synwave-fm" "$programs/"
+            control="$RUNNER_TEMP/main/sources/SYNWAVE-CONTROL"
+            cmake -S "$control" -B "$control/build" -DCMAKE_BUILD_TYPE=Release > /dev/null
+            cmake --build "$control/build" --target synwave-supervisor-sim -j 4 > /dev/null
+            cp "$control/build/synwave-supervisor-sim" "$programs/"
+            cp "$control/tests/transmitter_limits_example.cfg" "$programs/limits.cfg"
+            cp "$control/tests/reference_limits_example.cfg" "$programs/reference.cfg"
           fi
 
       - name: Start the stand-in of the compute module

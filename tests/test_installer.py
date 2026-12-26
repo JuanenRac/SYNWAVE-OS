@@ -166,6 +166,73 @@ class InstallerTest(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("systemctl enable --now synwave-stations.service", out)
 
+    def test_the_files_of_the_broadcast_side_are_off_until_asked_for(self):
+        self.assertEqual(self.run_installer("--apply")[0], 0)
+        unit = self.root / "etc/systemd/system/synwave-fm.service"
+        drop_in = self.root / "etc/systemd/system/synwave-server.service.d/onair.conf"
+        self.assertFalse(unit.exists() or drop_in.exists())
+        code, out = self.manage("onair", "on", "--root", str(self.root))
+        self.assertEqual(code, 0, out)
+        self.assertIn("give --program", out)
+        self.assertFalse(drop_in.exists())
+        program = self.work / "synwave-fm"
+        program.write_bytes(b"program")
+        code, out = self.manage("onair", "on", "--root", str(self.root), "--program", str(program), "--apply")
+        self.assertEqual(code, 0, out)
+        self.assertIn("systemctl enable synwave-fm.service", out)
+        env = (self.root / "etc/synwave/onair.env").read_text(encoding="utf-8")
+        self.assertIn("SYNWAVE_EWS_FILE=/var/lib/synwave-air/warning\n", env)
+        self.assertIn("SYNWAVE_BROADCAST_STATUS_FILE=/var/lib/synwave-air/fm_status.json\n", env)
+        self.assertIn("EnvironmentFile=/etc/synwave/onair.env", drop_in.read_text(encoding="utf-8"))
+        settings = self.root / "etc/synwave/fm.conf"
+        text = settings.read_text(encoding="utf-8")
+        for line in ("mpx_measure = off", "uecp = off", "ews = off"):
+            self.assertIn(line + "\n", text)
+        # What the operator wrote there stays.
+        settings.write_text("ews = on\n", encoding="utf-8")
+        self.assertEqual(self.manage("onair", "on", "--root", str(self.root), "--apply")[0], 0)
+        self.assertEqual(settings.read_text(encoding="utf-8"), "ews = on\n")
+        code, out = self.manage("onair", "off", "--root", str(self.root), "--apply")
+        self.assertEqual(code, 0, out)
+        self.assertIn("systemctl disable --now synwave-fm.service", out)
+        self.assertFalse(drop_in.exists())
+        self.assertEqual(self.manage("onair", "off", "--root", str(self.root))[0], 1)
+
+    def test_the_supervisor_is_started_only_with_limits_and_never_takes_arming(self):
+        self.assertEqual(self.run_installer("--apply")[0], 0)
+        unit = self.root / "etc/systemd/system/synwave-supervisor.service"
+        self.assertFalse(unit.exists())
+        program, limits, reference = (self.work / name for name in ("sim", "limits.cfg", "reference.cfg"))
+        for path in (program, limits, reference):
+            path.write_bytes(path.name.encode())
+        base = ("supervisor", "on", "--root", str(self.root), "--apply")
+        code, out = self.manage(*base, "--limits", str(limits))
+        self.assertEqual(code, 1, out)
+        self.assertIn("--program", out)
+        code, out = self.manage(*base, "--program", str(program))
+        self.assertEqual(code, 1, out)
+        self.assertIn("--limits", out)
+        self.assertFalse(unit.exists())
+        code, out = self.manage(*base, "--program", str(program), "--limits", str(limits))
+        self.assertEqual(code, 0, out)
+        text = unit.read_text(encoding="utf-8")
+        self.assertNotIn("--socket-arm", text)
+        self.assertNotIn("--require-first-reference", text)
+        self.assertNotIn("--reference-limits", text)
+        self.assertIn("User=synwave-server\n", text)
+        env = (self.root / "etc/synwave/supervisor.env").read_text(encoding="utf-8")
+        self.assertIn("SYNWAVE_BACKEND=supervisor\n", env)
+        self.assertNotIn("ARM", env)
+        code, out = self.manage(*base, "--reference-limits", str(reference), "--require-first-reference")
+        self.assertEqual(code, 0, out)
+        text = unit.read_text(encoding="utf-8")
+        self.assertIn("--reference-limits /etc/synwave/supervisor/reference.cfg --require-first-reference'", text)
+        code, out = self.manage("uninstall", "--root", str(self.root), "--apply")
+        self.assertEqual(code, 0, out)
+        self.assertIn("systemctl disable --now synwave-supervisor.service", out)
+        self.assertFalse(unit.exists())
+        self.assertFalse((self.root / "etc/systemd/system/synwave-server.service.d/supervisor.conf").exists())
+
     def test_apply_installs_and_leaves_everything_off(self):
         code, out = self.run_installer("--apply")
         self.assertEqual(code, 0, out)

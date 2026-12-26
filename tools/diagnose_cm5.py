@@ -26,12 +26,13 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import air_cm5  # noqa: E402
 import install_cm5  # noqa: E402
 import system_cm5  # noqa: E402
 import system_update  # noqa: E402
 import update_cm5  # noqa: E402
 
-UNITS = ("synwave-server", "synwave-web", "synwave-analyzer", "synwave-stations", "synwave-update.path", "synwave-control.path",
+UNITS = ("synwave-server", "synwave-web", "synwave-analyzer", "synwave-stations", "synwave-fm", "synwave-supervisor", "synwave-update.path", "synwave-control.path",
          "synwave-system-update.path", "synwave-os-apply",
          "nexuswave-server", "nexuswave-web", "nexuswave-chain")
 PORTS = {8470: "synwave server", 8471: "Studio HTTPS", 8472: "RF analyzer", 8480: "DAB+ stations", 9100: "EDI",
@@ -172,6 +173,7 @@ def settings(root: str = "/") -> list[str]:
     lines = system_cm5.status(installer)
     for name, mark in (("RF analyzer", install_cm5.ANALYZER_OFF), ("update agent", install_cm5.UPDATES_OFF)):
         lines.append(f"{name}: " + ("switched off here (manage_cm5.py)" if installer.at(mark).exists() else "not switched off here"))
+    lines += air_cm5.state(installer.at)
     port = system_cm5.discovery_port(installer)
     lines.append("discovery of apps: " + (f"on, port {port}/udp" if port else "off"))
     try:
