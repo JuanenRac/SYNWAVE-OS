@@ -158,6 +158,7 @@ The installer names the certificate and the HTTPS port to the server (`SYNWAVE_C
 
 - **Restart.** An administrator restarts the server from Studio, with a confirmation; it is written to the audit and everybody signs in again. `SYNWAVE_RESTART_ENABLED=0` in `/etc/synwave/synwave.env` switches that off. The server refuses it during the first 75 seconds after a start.
 - **Updates.** The update agent (`synwave-update.path`) is ready to install signed releases, and the server takes none until an administrator switches updating on in Studio (upload or GitHub). The agent checks the signature with the key in `/etc/synwave/update-agent.env`, which only root writes. `sudo python3 SYNWAVE-OS/tools/manage_cm5.py updates off --apply` keeps it from installing, also through upgrades; `updates on` undoes it. Not tried on a real machine.
+- **What can be updated.** Server, Studio, RF analyzer, multiplexer and station service, encoder, tools, the files of SYNWAVE-OS (`synwave-os-apply` writes them and puts the previous ones back when the server or Studio do not answer) and the update agent, each from the signed package of its release or uploaded as a file, and each with its previous version kept. Parts the machine does not have are installed by the command above, not from Studio. A machine installed before this needs that command run once more to bring the new agent.
 - **RF analyzer.** The server leaves a request and `synwave-control` (root) does the same as `manage_cm5.py analyzer on|off`; the server restarts.
 
 ## Upgrade and rollback

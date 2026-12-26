@@ -1,0 +1,19 @@
+# =============================================================================
+# SYNWAVE - systemd/synwave-os-apply.service
+# Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+# GPL-3.0-or-later - see LICENSE
+# =============================================================================
+# One run that writes the units, web front and control scripts of the release of
+# SYNWAVE-OS in /opt/synwave/os. Started only by the update agent, after it
+# checked the signature of the package; never enabled.
+[Unit]
+Description=SYNWAVE operating system files update
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/synwave/os/tools/os_apply.py
+Environment=PYTHONDONTWRITEBYTECODE=1
+TimeoutStartSec=600
+NoNewPrivileges=yes
+ProtectHome=yes
+PrivateTmp=yes
